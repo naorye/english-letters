@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Word Reader</title>
+<link href="https://fonts.googleapis.com/css2?family=Andika&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#FFF8EC; --accent1:#FF6B6B; --accent4:#4D96FF; --accent5:#FF6FC8; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    font-family:'Nunito',sans-serif; background:var(--bg);
+    min-height:100vh; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; overflow:hidden; user-select:none;
+  }
+  .bg-shapes { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
+  .shape { position:absolute; border-radius:50%; opacity:0.10; animation:float linear infinite; }
+  @keyframes float { 0%{transform:translateY(110vh) rotate(0deg)} 100%{transform:translateY(-20vh) rotate(360deg)} }
+
+  .progress-wrap { position:fixed; top:0; left:0; right:0; height:10px; background:rgba(0,0,0,0.08); z-index:10; }
+  .progress-bar { height:100%; background:linear-gradient(90deg,var(--accent4),var(--accent5)); border-radius:0 6px 6px 0; transition:width 0.4s cubic-bezier(.4,0,.2,1); }
+
+  .counter {
+    position:fixed; top:18px; left:50%; transform:translateX(-50%);
+    font-family:'Nunito',sans-serif; font-weight:900; font-size:1.1rem;
+    color:#666; background:white; border-radius:20px; padding:4px 18px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.10); z-index:10; white-space:nowrap;
+  }
+
+  .main {
+    position:relative; z-index:1; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; width:100vw; height:100vh; gap:24px;
+  }
+
+  .card-container {
+    display:flex; align-items:center; justify-content:center;
+    width:min(88vw,460px); aspect-ratio:1; cursor:pointer;
+  }
+
+  .card {
+    width:100%; height:100%; border-radius:36px;
+    display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+    box-shadow:0 16px 56px rgba(0,0,0,0.13), 0 2px 8px rgba(0,0,0,0.07);
+    position:relative; overflow:hidden; transition:transform 0.08s ease;
+    padding-bottom: 18px;
+  }
+  .card:active { transform:scale(0.97); }
+  .card::before { content:''; position:absolute; inset:0; background:rgba(255,255,255,0.13); border-radius:inherit; }
+
+  .card-illustration {
+    position:absolute; top:0; left:0; right:0; bottom:60px;
+    display:flex; align-items:center; justify-content:center;
+    z-index:1;
+  }
+  .card-illustration svg { width:70%; height:70%; filter:drop-shadow(0 4px 12px rgba(0,0,0,0.15)); }
+
+  .word-text {
+    font-family:'Andika',sans-serif; font-weight:700;
+    font-size:clamp(2.8rem,10vw,4.2rem);
+    color:white; text-shadow:0 2px 12px rgba(0,0,0,0.22);
+    letter-spacing:0.20em; position:relative; z-index:2;
+  }
+  .letter { display:inline-block; animation:letterPop 0.35s cubic-bezier(.175,.885,.32,1.275) both; }
+  .letter:nth-child(1){animation-delay:0.04s}
+  .letter:nth-child(2){animation-delay:0.12s}
+  .letter:nth-child(3){animation-delay:0.20s}
+  @keyframes letterPop { 0%{transform:translateY(20px) scale(0.5);opacity:0} 100%{transform:translateY(0) scale(1);opacity:1} }
+  @keyframes flyOut   { 0%{transform:scale(1) rotate(0deg);opacity:1} 100%{transform:scale(1.2) rotate(4deg);opacity:0} }
+  .card-inner.exit .word-text { animation:flyOut 0.2s ease-in forwards; }
+  .card-inner.exit .card-illustration { animation:flyOut 0.2s ease-in forwards; }
+
+  .card-inner { width:100%; height:100%; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:18px; }
+
+  .nav-row { display:flex; align-items:center; gap:20px; }
+  .nav-btn {
+    width:64px; height:64px; border-radius:50%; border:none;
+    background:white; box-shadow:0 4px 16px rgba(0,0,0,0.12);
+    font-size:1.6rem; cursor:pointer; display:flex; align-items:center; justify-content:center;
+    transition:transform 0.1s, opacity 0.2s; color:#555; font-family:'Nunito',sans-serif; font-weight:900;
+  }
+  .nav-btn:active{transform:scale(0.9)}
+  .nav-btn:disabled{opacity:0.22;cursor:default;pointer-events:none}
+  .nav-btn.next-btn { width:80px;height:80px;font-size:2rem;background:linear-gradient(135deg,var(--accent4),var(--accent5));color:white;box-shadow:0 6px 20px rgba(77,150,255,0.4); }
+
+  .tap-hint { font-size:0.9rem; font-weight:700; color:#bbb; letter-spacing:0.04em; animation:pulse 2.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:0.35} 50%{opacity:1} }
+
+  /* ── Page toggle button ── */
+  .page-toggle {
+    position:fixed; top:18px; right:20px; z-index:20;
+    background:white; border:none; border-radius:50px;
+    padding:8px 18px; font-family:'Nunito',sans-serif; font-weight:900;
+    font-size:0.95rem; color:#4D96FF; cursor:pointer;
+    box-shadow:0 2px 12px rgba(0,0,0,0.12);
+    transition:transform 0.1s, box-shadow 0.1s;
+    display:flex; align-items:center; gap:7px;
+  }
+  .page-toggle:active { transform:scale(0.94); }
+
+  /* ── Index page ── */
+  #indexPage {
+    display:none; position:fixed; inset:0; z-index:50;
+    background:var(--bg); overflow-y:auto;
+    padding: 86px 16px 32px;
+  }
+  .index-title {
+    text-align:center; font-family:'Andika',sans-serif; font-weight:700;
+    font-size:2rem; color:#444; margin-bottom:28px; letter-spacing:0.04em;
+  }
+  .index-grid {
+    display:grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap:16px; max-width:900px; margin:0 auto;
+  }
+  .index-card {
+    border-radius:20px; overflow:hidden; cursor:pointer;
+    box-shadow:0 6px 20px rgba(0,0,0,0.10);
+    display:flex; flex-direction:column; align-items:center;
+    transition:transform 0.12s, box-shadow 0.12s;
+    aspect-ratio:1;
+  }
+  .index-card:active { transform:scale(0.94); box-shadow:0 2px 8px rgba(0,0,0,0.08); }
+  .index-card-art {
+    flex:1; width:100%; display:flex; align-items:center; justify-content:center;
+    padding:10px 10px 4px;
+  }
+  .index-card-art svg { width:68%; height:68%; }
+  .index-card-label {
+    font-family:'Andika',sans-serif; font-weight:700;
+    font-size:1.05rem; color:white; letter-spacing:0.1em;
+    padding:6px 0 8px; width:100%; text-align:center;
+    background:rgba(0,0,0,0.12);
+  }
+  .index-back-btn {
+    position:static;
+    background:white; border:none; border-radius:50px;
+    padding:10px 20px; font-family:'Nunito',sans-serif; font-weight:900;
+    font-size:0.95rem; color:#FF6B6B; cursor:pointer;
+    box-shadow:0 2px 12px rgba(0,0,0,0.12);
+    transition:transform 0.1s;
+  }
+  .index-back-btn:active { transform:scale(0.94); }
+
+  .index-toolbar {
+    position:fixed; top:0; left:0; right:0; z-index:65;
+    display:flex; align-items:center; gap:10px;
+    padding:14px 18px;
+    background:var(--bg);
+    box-shadow:0 2px 12px rgba(0,0,0,0.07);
+  }
+  .index-action-btn {
+    border:none; border-radius:50px;
+    padding:10px 20px; font-family:'Nunito',sans-serif; font-weight:900;
+    font-size:0.95rem; cursor:pointer;
+    box-shadow:0 2px 12px rgba(0,0,0,0.12);
+    transition:transform 0.1s;
+  }
+  .index-action-btn:active { transform:scale(0.94); }
+  .clear-btn { background:white; color:#aaa; }
+  .read-btn  { background:linear-gradient(135deg,var(--accent4),var(--accent5)); color:white; }
+
+  .index-card.selected {
+    outline: 4px solid white;
+    outline-offset: -4px;
+    transform: scale(0.94);
+    box-shadow: 0 0 0 5px rgba(255,255,255,0.6), 0 6px 20px rgba(0,0,0,0.15);
+  }
+  .index-card.selected .index-card-label::before {
+    content: '✓ ';
+  }
+
+  .done-screen { display:flex;flex-direction:column;align-items:center;gap:20px;animation:popIn 0.5s cubic-bezier(.175,.885,.32,1.275) both; }
+  @keyframes popIn { 0%{transform:scale(0.6);opacity:0} 100%{transform:scale(1);opacity:1} }
+  .done-star { font-size:5rem; }
+  .done-title { font-family:'Andika',sans-serif;font-weight:700;font-size:2.8rem;color:var(--accent1);text-align:center; }
+  .done-sub { font-size:1.1rem;color:#999;font-weight:700; }
+  .restart-btn {
+    margin-top:8px; background:linear-gradient(135deg,var(--accent4),var(--accent5));
+    color:white; border:none; border-radius:50px; padding:14px 44px;
+    font-family:'Andika',sans-serif;font-weight:700;font-size:1.4rem;
+    cursor:pointer;box-shadow:0 8px 24px rgba(77,150,255,0.35);transition:transform 0.1s;
+  }
+  .restart-btn:active{transform:scale(0.95)}
+
+  .burst { position:fixed;pointer-events:none;z-index:100;width:18px;height:18px;border-radius:50%;animation:burstAnim 0.7s ease-out forwards; }
+  @keyframes burstAnim { 0%{transform:scale(0);opacity:1} 100%{transform:scale(3);opacity:0} }
+
+  .round-toast {
+    position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) scale(0);
+    z-index:200; background:white; border-radius:28px;
+    padding:22px 40px; text-align:center;
+    box-shadow:0 20px 60px rgba(0,0,0,0.18);
+    font-family:'Andika',sans-serif; font-weight:700;
+    animation:toastPop 1.8s cubic-bezier(.175,.885,.32,1.275) forwards;
+    pointer-events:none;
+  }
+  .round-toast-star { font-size:2.8rem; display:block; margin-bottom:6px; }
+  .round-toast-text { font-size:1.4rem; color:#444; display:block; }
+  .round-toast-sub  { font-size:0.95rem; color:#aaa; margin-top:4px; display:block; }
+  @keyframes toastPop {
+    0%   { transform:translate(-50%,-50%) scale(0); opacity:0; }
+    15%  { transform:translate(-50%,-50%) scale(1.08); opacity:1; }
+    25%  { transform:translate(-50%,-50%) scale(1); opacity:1; }
+    75%  { transform:translate(-50%,-50%) scale(1); opacity:1; }
+    100% { transform:translate(-50%,-50%) scale(0.8); opacity:0; }
+  }
+</style>
+</head>
+<body>
+<button class="page-toggle" onclick="openIndex()" id="toggleBtn">&#9776; Word List</button>
+
+<div class="bg-shapes" id="bgShapes"></div>
+<div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+<div class="counter" id="counter">1 / 50</div>
+
+<div class="main" id="mainArea">
+  <div class="card-container" id="cardContainer">
+    <div class="card" id="wordCard">
+      <div class="card-inner" id="cardInner">
+        <div class="card-illustration" id="cardIllustration"></div>
+        <div class="word-text" id="wordText"></div>
+      </div>
+    </div>
+  </div>
+  <div class="nav-row">
+    <button class="nav-btn" id="prevBtn" title="Previous">&#9664;</button>
+    <button class="nav-btn next-btn" id="nextBtn" title="Next">&#9654;</button>
+  </div>
+  <div class="tap-hint">TAP CARD OR &#9654; FOR NEXT &nbsp;|&nbsp; &#9664; TO GO BACK</div>
+</div>
+
+
+<!-- ══ INDEX PAGE ══ -->
+<div id="indexPage">
+  <div class="index-toolbar" id="indexToolbar">
+    <button class="index-back-btn" id="indexBackBtn" onclick="closeIndex()">&#8592; Back to Reading</button>
+    <button class="index-action-btn clear-btn" id="clearSelBtn" onclick="clearSelection()" style="display:none">&#10005; Clear</button>
+    <button class="index-action-btn read-btn"  id="readSelBtn"  onclick="readSelected()"  style="display:none">&#9654; Read Selected</button>
+  </div>
+  <div class="index-title">All 100 Words</div>
+  <div class="index-grid" id="indexGrid"></div>
+</div>
+
+<script>
+// ─── SVG illustrations for all 50 words ────────────────────────────────────
+const ILLUSTRATIONS = {
+  CAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body -->
+    <ellipse cx="100" cy="140" rx="55" ry="45" fill="white" opacity="0.9"/>
+    <!-- head -->
+    <circle cx="100" cy="85" r="38" fill="white" opacity="0.9"/>
+    <!-- ears -->
+    <polygon points="68,55 58,20 88,50" fill="white" opacity="0.9"/>
+    <polygon points="132,55 142,20 112,50" fill="white" opacity="0.9"/>
+    <polygon points="71,52 63,28 85,48" fill="#ffb3c1"/>
+    <polygon points="129,52 137,28 115,48" fill="#ffb3c1"/>
+    <!-- eyes -->
+    <ellipse cx="86" cy="82" rx="8" ry="9" fill="#222"/>
+    <ellipse cx="114" cy="82" rx="8" ry="9" fill="#222"/>
+    <circle cx="89" cy="79" r="2.5" fill="white"/>
+    <circle cx="117" cy="79" r="2.5" fill="white"/>
+    <!-- nose -->
+    <polygon points="100,92 95,97 105,97" fill="#ffb3c1"/>
+    <!-- mouth -->
+    <path d="M95,97 Q100,103 105,97" stroke="#aaa" stroke-width="1.5" fill="none"/>
+    <!-- whiskers -->
+    <line x1="62" y1="90" x2="90" y2="94" stroke="#bbb" stroke-width="1.5"/>
+    <line x1="62" y1="95" x2="90" y2="97" stroke="#bbb" stroke-width="1.5"/>
+    <line x1="138" y1="90" x2="110" y2="94" stroke="#bbb" stroke-width="1.5"/>
+    <line x1="138" y1="95" x2="110" y2="97" stroke="#bbb" stroke-width="1.5"/>
+    <!-- tail -->
+    <path d="M150,160 Q185,130 175,100" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- legs -->
+    <rect x="72" y="170" width="18" height="22" rx="9" fill="white" opacity="0.9"/>
+    <rect x="110" y="170" width="18" height="22" rx="9" fill="white" opacity="0.9"/>
+  </svg>`,
+
+  DOG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body -->
+    <ellipse cx="100" cy="145" rx="55" ry="42" fill="white" opacity="0.9"/>
+    <!-- head -->
+    <circle cx="100" cy="82" r="38" fill="white" opacity="0.9"/>
+    <!-- floppy ears -->
+    <ellipse cx="64" cy="88" rx="16" ry="28" fill="#e0c9a6" transform="rotate(-15,64,88)"/>
+    <ellipse cx="136" cy="88" rx="16" ry="28" fill="#e0c9a6" transform="rotate(15,136,88)"/>
+    <!-- snout -->
+    <ellipse cx="100" cy="96" rx="18" ry="13" fill="#e0c9a6"/>
+    <!-- nose -->
+    <ellipse cx="100" cy="88" rx="8" ry="6" fill="#333"/>
+    <circle cx="97" cy="86" r="2" fill="white"/>
+    <!-- eyes -->
+    <circle cx="83" cy="75" r="7" fill="#333"/>
+    <circle cx="117" cy="75" r="7" fill="#333"/>
+    <circle cx="85" cy="73" r="2" fill="white"/>
+    <circle cx="119" cy="73" r="2" fill="white"/>
+    <!-- mouth -->
+    <path d="M90,100 Q100,108 110,100" stroke="#bbb" stroke-width="2" fill="none"/>
+    <!-- tail -->
+    <path d="M152,148 Q180,115 170,95" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- legs -->
+    <rect x="68" y="172" width="17" height="24" rx="8" fill="white" opacity="0.9"/>
+    <rect x="115" y="172" width="17" height="24" rx="8" fill="white" opacity="0.9"/>
+    <!-- tongue -->
+    <ellipse cx="100" cy="106" rx="7" ry="10" fill="#ff8fa3"/>
+  </svg>`,
+
+  SUN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- rays -->
+    <g stroke="white" stroke-width="6" stroke-linecap="round" opacity="0.85">
+      <line x1="100" y1="18" x2="100" y2="38"/>
+      <line x1="100" y1="162" x2="100" y2="182"/>
+      <line x1="18" y1="100" x2="38" y2="100"/>
+      <line x1="162" y1="100" x2="182" y2="100"/>
+      <line x1="36" y1="36" x2="50" y2="50"/>
+      <line x1="150" y1="150" x2="164" y2="164"/>
+      <line x1="164" y1="36" x2="150" y2="50"/>
+      <line x1="50" y1="150" x2="36" y2="164"/>
+    </g>
+    <!-- circle -->
+    <circle cx="100" cy="100" r="42" fill="white" opacity="0.92"/>
+    <!-- face -->
+    <circle cx="88" cy="94" r="5" fill="#f9c74f"/>
+    <circle cx="112" cy="94" r="5" fill="#f9c74f"/>
+    <path d="M86,112 Q100,122 114,112" stroke="#f9c74f" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </svg>`,
+
+  HAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- brim -->
+    <ellipse cx="100" cy="145" rx="72" ry="16" fill="white" opacity="0.9"/>
+    <!-- crown -->
+    <rect x="62" y="55" width="76" height="92" rx="12" fill="white" opacity="0.9"/>
+    <!-- band -->
+    <rect x="62" y="120" width="76" height="16" rx="4" fill="rgba(0,0,0,0.12)"/>
+    <!-- buckle -->
+    <rect x="89" y="123" width="22" height="10" rx="3" fill="rgba(255,255,255,0.6)" stroke="rgba(0,0,0,0.15)" stroke-width="1.5"/>
+  </svg>`,
+
+  BIG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- small box -->
+    <rect x="118" y="125" width="38" height="38" rx="6" fill="white" opacity="0.6"/>
+    <text x="137" y="150" text-anchor="middle" font-size="14" fill="rgba(0,0,0,0.3)" font-family="sans-serif">small</text>
+    <!-- big box -->
+    <rect x="30" y="60" width="100" height="100" rx="10" fill="white" opacity="0.9"/>
+    <text x="80" y="118" text-anchor="middle" font-size="18" fill="rgba(0,0,0,0.35)" font-family="sans-serif">BIG</text>
+    <!-- arrows showing size difference -->
+    <line x1="30" y1="52" x2="130" y2="52" stroke="white" stroke-width="3" opacity="0.7"/>
+    <line x1="30" y1="48" x2="30" y2="56" stroke="white" stroke-width="3" opacity="0.7"/>
+    <line x1="130" y1="48" x2="130" y2="56" stroke="white" stroke-width="3" opacity="0.7"/>
+  </svg>`,
+
+  RUN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- stick figure running -->
+    <!-- head -->
+    <circle cx="130" cy="48" r="18" fill="white" opacity="0.9"/>
+    <!-- body -->
+    <line x1="130" y1="66" x2="115" y2="110" stroke="white" stroke-width="8" stroke-linecap="round" opacity="0.9"/>
+    <!-- arms -->
+    <line x1="125" y1="80" x2="95" y2="68" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="122" y1="82" x2="148" y2="95" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <!-- legs -->
+    <line x1="115" y1="110" x2="88" y2="145" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="115" y1="110" x2="138" y2="148" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <!-- feet -->
+    <line x1="88" y1="145" x2="65" y2="148" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="138" y1="148" x2="158" y2="155" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <!-- speed lines -->
+    <line x1="20" y1="85" x2="60" y2="85" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="30" y1="100" x2="65" y2="100" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="40" y1="115" x2="68" y2="115" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+  </svg>`,
+
+  FUN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- party popper -->
+    <polygon points="40,170 90,80 130,100" fill="white" opacity="0.9"/>
+    <circle cx="130" cy="100" r="16" fill="white" opacity="0.7"/>
+    <!-- confetti -->
+    <rect x="120" y="40" width="10" height="10" rx="2" fill="white" opacity="0.8" transform="rotate(30,125,45)"/>
+    <rect x="150" y="60" width="10" height="10" rx="2" fill="white" opacity="0.7" transform="rotate(-20,155,65)"/>
+    <rect x="100" y="30" width="8" height="8" rx="2" fill="white" opacity="0.6" transform="rotate(45,104,34)"/>
+    <rect x="160" y="90" width="10" height="10" rx="2" fill="white" opacity="0.8" transform="rotate(15,165,95)"/>
+    <circle cx="140" cy="50" r="6" fill="white" opacity="0.7"/>
+    <circle cx="170" cy="70" r="5" fill="white" opacity="0.6"/>
+    <circle cx="115" cy="55" r="4" fill="white" opacity="0.8"/>
+    <!-- streamers -->
+    <path d="M130,100 Q150,60 140,40" stroke="white" stroke-width="3" fill="none" opacity="0.6" stroke-linecap="round"/>
+    <path d="M130,100 Q165,75 168,55" stroke="white" stroke-width="3" fill="none" opacity="0.6" stroke-linecap="round"/>
+  </svg>`,
+
+  CUP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- cup body -->
+    <path d="M60,65 L70,160 Q100,172 130,160 L140,65 Z" fill="white" opacity="0.9"/>
+    <!-- rim -->
+    <ellipse cx="100" cy="65" rx="40" ry="10" fill="white" opacity="0.9"/>
+    <!-- handle -->
+    <path d="M140,90 Q168,90 168,115 Q168,140 140,140" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- liquid inside -->
+    <path d="M68,90 L72,150 Q100,158 128,150 L132,90 Z" fill="rgba(255,255,255,0.25)"/>
+    <!-- steam -->
+    <path d="M82,48 Q78,36 82,24" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <path d="M100,45 Q96,33 100,21" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <path d="M118,48 Q114,36 118,24" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+  </svg>`,
+
+  BAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- wings -->
+    <path d="M100,110 Q60,80 20,95 Q40,115 70,118 Z" fill="white" opacity="0.85"/>
+    <path d="M100,110 Q140,80 180,95 Q160,115 130,118 Z" fill="white" opacity="0.85"/>
+    <!-- wing details -->
+    <path d="M100,110 Q70,90 40,92" stroke="rgba(0,0,0,0.1)" stroke-width="1.5" fill="none"/>
+    <path d="M100,110 Q130,90 160,92" stroke="rgba(0,0,0,0.1)" stroke-width="1.5" fill="none"/>
+    <!-- body -->
+    <ellipse cx="100" cy="120" rx="22" ry="28" fill="white" opacity="0.9"/>
+    <!-- head -->
+    <circle cx="100" cy="88" r="22" fill="white" opacity="0.9"/>
+    <!-- ears -->
+    <polygon points="84,72 78,48 96,68" fill="white" opacity="0.9"/>
+    <polygon points="116,72 122,48 104,68" fill="white" opacity="0.9"/>
+    <!-- eyes -->
+    <circle cx="91" cy="86" r="5" fill="#333"/>
+    <circle cx="109" cy="86" r="5" fill="#333"/>
+    <circle cx="92" cy="84" r="1.5" fill="white"/>
+    <circle cx="110" cy="84" r="1.5" fill="white"/>
+    <!-- fangs -->
+    <polygon points="96,97 93,106 99,97" fill="white" opacity="0.7"/>
+    <polygon points="104,97 101,106 107,97" fill="white" opacity="0.7"/>
+  </svg>`,
+
+  HEN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body -->
+    <ellipse cx="100" cy="135" rx="58" ry="48" fill="white" opacity="0.9"/>
+    <!-- wing -->
+    <ellipse cx="80" cy="138" rx="35" ry="25" fill="rgba(255,255,255,0.5)" transform="rotate(-10,80,138)"/>
+    <!-- head -->
+    <circle cx="148" cy="82" r="30" fill="white" opacity="0.9"/>
+    <!-- comb -->
+    <path d="M145,53 Q148,38 152,45 Q155,32 158,42 Q162,30 164,44" stroke="none" fill="#ff6b6b"/>
+    <!-- beak -->
+    <polygon points="172,82 185,78 172,88" fill="#FFD93D"/>
+    <!-- wattle -->
+    <ellipse cx="172" cy="93" rx="6" ry="9" fill="#ff6b6b"/>
+    <!-- eye -->
+    <circle cx="158" cy="78" r="7" fill="#333"/>
+    <circle cx="160" cy="76" r="2" fill="white"/>
+    <!-- tail feathers -->
+    <path d="M44,118 Q22,90 30,68" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M44,128 Q18,108 22,85" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <!-- legs -->
+    <line x1="90" y1="180" x2="85" y2="198" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.9"/>
+    <line x1="112" y1="180" x2="115" y2="198" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.9"/>
+    <line x1="85" y1="198" x2="70" y2="198" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="115" y1="198" x2="130" y2="198" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  </svg>`,
+
+  PIG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body -->
+    <ellipse cx="100" cy="138" rx="60" ry="50" fill="white" opacity="0.9"/>
+    <!-- head -->
+    <circle cx="100" cy="82" r="40" fill="white" opacity="0.9"/>
+    <!-- ears -->
+    <ellipse cx="72" cy="52" rx="16" ry="22" fill="white" opacity="0.9" transform="rotate(-15,72,52)"/>
+    <ellipse cx="128" cy="52" rx="16" ry="22" fill="white" opacity="0.9" transform="rotate(15,128,52)"/>
+    <ellipse cx="72" cy="53" rx="10" ry="15" fill="#ffb3c1" transform="rotate(-15,72,53)"/>
+    <ellipse cx="128" cy="53" rx="10" ry="15" fill="#ffb3c1" transform="rotate(15,128,53)"/>
+    <!-- snout -->
+    <ellipse cx="100" cy="96" rx="20" ry="15" fill="#ffb3c1"/>
+    <circle cx="93" cy="95" r="5" fill="rgba(0,0,0,0.2)"/>
+    <circle cx="107" cy="95" r="5" fill="rgba(0,0,0,0.2)"/>
+    <!-- eyes -->
+    <circle cx="84" cy="76" r="7" fill="#333"/>
+    <circle cx="116" cy="76" r="7" fill="#333"/>
+    <circle cx="86" cy="74" r="2" fill="white"/>
+    <circle cx="118" cy="74" r="2" fill="white"/>
+    <!-- smile -->
+    <path d="M88,108 Q100,116 112,108" stroke="#aaa" stroke-width="2" fill="none"/>
+    <!-- tail -->
+    <path d="M156,128 Q172,118 168,108 Q164,98 175,92" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <!-- legs -->
+    <rect x="70" y="172" width="16" height="22" rx="8" fill="white" opacity="0.9"/>
+    <rect x="114" y="172" width="16" height="22" rx="8" fill="white" opacity="0.9"/>
+  </svg>`,
+
+  COW: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body with spots -->
+    <ellipse cx="100" cy="138" rx="62" ry="50" fill="white" opacity="0.9"/>
+    <ellipse cx="78" cy="130" rx="18" ry="14" fill="rgba(0,0,0,0.12)"/>
+    <ellipse cx="118" cy="148" rx="14" ry="12" fill="rgba(0,0,0,0.12)"/>
+    <!-- head -->
+    <circle cx="100" cy="76" r="36" fill="white" opacity="0.9"/>
+    <!-- ears -->
+    <ellipse cx="66" cy="72" rx="14" ry="20" fill="white" opacity="0.9" transform="rotate(-20,66,72)"/>
+    <ellipse cx="134" cy="72" rx="14" ry="20" fill="white" opacity="0.9" transform="rotate(20,134,72)"/>
+    <ellipse cx="66" cy="73" rx="8" ry="13" fill="#ffb3c1" transform="rotate(-20,66,73)"/>
+    <ellipse cx="134" cy="73" rx="8" ry="13" fill="#ffb3c1" transform="rotate(20,134,73)"/>
+    <!-- horns -->
+    <path d="M78,46 Q68,28 58,32" stroke="white" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.85"/>
+    <path d="M122,46 Q132,28 142,32" stroke="white" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.85"/>
+    <!-- snout -->
+    <ellipse cx="100" cy="92" rx="20" ry="13" fill="#e8c8c8"/>
+    <circle cx="94" cy="91" r="4" fill="rgba(0,0,0,0.2)"/>
+    <circle cx="106" cy="91" r="4" fill="rgba(0,0,0,0.2)"/>
+    <!-- eyes -->
+    <circle cx="84" cy="70" r="7" fill="#333"/>
+    <circle cx="116" cy="70" r="7" fill="#333"/>
+    <circle cx="86" cy="68" r="2" fill="white"/>
+    <circle cx="118" cy="68" r="2" fill="white"/>
+    <!-- legs -->
+    <rect x="65" y="174" width="16" height="22" rx="7" fill="white" opacity="0.9"/>
+    <rect x="119" y="174" width="16" height="22" rx="7" fill="white" opacity="0.9"/>
+    <!-- tail -->
+    <path d="M158,132 Q178,115 172,95" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <ellipse cx="172" cy="95" rx="8" ry="6" fill="white" opacity="0.7"/>
+  </svg>`,
+
+  BUS: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- body -->
+    <rect x="18" y="70" width="164" height="90" rx="14" fill="white" opacity="0.9"/>
+    <!-- roof -->
+    <rect x="28" y="55" width="144" height="25" rx="8" fill="white" opacity="0.9"/>
+    <!-- windows -->
+    <rect x="38" y="82" width="28" height="25" rx="5" fill="rgba(135,206,250,0.5)" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+    <rect x="78" y="82" width="28" height="25" rx="5" fill="rgba(135,206,250,0.5)" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+    <rect x="118" y="82" width="28" height="25" rx="5" fill="rgba(135,206,250,0.5)" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+    <!-- door -->
+    <rect x="148" y="118" width="22" height="36" rx="5" fill="rgba(135,206,250,0.4)" stroke="rgba(0,0,0,0.08)" stroke-width="1"/>
+    <!-- stripe -->
+    <rect x="18" y="115" width="164" height="8" rx="0" fill="rgba(0,0,0,0.08)"/>
+    <!-- wheels -->
+    <circle cx="52" cy="162" r="18" fill="white" opacity="0.9"/>
+    <circle cx="52" cy="162" r="9" fill="rgba(0,0,0,0.15)"/>
+    <circle cx="148" cy="162" r="18" fill="white" opacity="0.9"/>
+    <circle cx="148" cy="162" r="9" fill="rgba(0,0,0,0.15)"/>
+    <!-- headlight -->
+    <rect x="22" y="110" width="14" height="10" rx="3" fill="#ffe066" opacity="0.8"/>
+  </svg>`,
+
+  CAN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- can body -->
+    <rect x="62" y="68" width="76" height="106" rx="4" fill="white" opacity="0.9"/>
+    <!-- top ellipse -->
+    <ellipse cx="100" cy="68" rx="38" ry="12" fill="white" opacity="0.9"/>
+    <!-- bottom ellipse -->
+    <ellipse cx="100" cy="174" rx="38" ry="12" fill="rgba(255,255,255,0.7)"/>
+    <!-- label band -->
+    <rect x="62" y="100" width="76" height="44" fill="rgba(0,0,0,0.08)"/>
+    <!-- pull tab -->
+    <ellipse cx="100" cy="56" rx="14" ry="5" fill="white" opacity="0.7"/>
+    <rect x="96" y="48" width="8" height="10" rx="2" fill="white" opacity="0.8"/>
+    <!-- lines on label -->
+    <line x1="74" y1="116" x2="126" y2="116" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+    <line x1="74" y1="128" x2="126" y2="128" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+  </svg>`,
+
+  MAN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- head -->
+    <circle cx="100" cy="52" r="26" fill="white" opacity="0.9"/>
+    <!-- body -->
+    <rect x="74" y="78" width="52" height="65" rx="10" fill="white" opacity="0.9"/>
+    <!-- arms -->
+    <rect x="44" y="80" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <rect x="126" y="80" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <!-- legs -->
+    <rect x="76" y="138" width="20" height="52" rx="10" fill="white" opacity="0.9"/>
+    <rect x="104" y="138" width="20" height="52" rx="10" fill="white" opacity="0.9"/>
+    <!-- face -->
+    <circle cx="91" cy="48" r="4" fill="#333"/>
+    <circle cx="109" cy="48" r="4" fill="#333"/>
+    <path d="M90,61 Q100,68 110,61" stroke="#bbb" stroke-width="2" fill="none"/>
+    <!-- collar -->
+    <path d="M84,78 L100,92 L116,78" stroke="rgba(0,0,0,0.1)" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  BOX: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- box body -->
+    <rect x="40" y="95" width="120" height="90" rx="6" fill="white" opacity="0.9"/>
+    <!-- box top open flaps -->
+    <polygon points="40,95 100,78 160,95 100,112" fill="white" opacity="0.75"/>
+    <polygon points="40,95 40,75 100,60 100,78" fill="white" opacity="0.85"/>
+    <polygon points="160,95 160,75 100,60 100,78" fill="white" opacity="0.65"/>
+    <!-- tape strip -->
+    <rect x="88" y="60" width="24" height="52" rx="4" fill="rgba(255,230,100,0.5)"/>
+    <!-- side crease line -->
+    <line x1="40" y1="95" x2="40" y2="185" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+    <line x1="160" y1="95" x2="160" y2="185" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+  </svg>`,
+
+  TOP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- spinning top shape -->
+    <polygon points="100,25 148,150 100,168 52,150" fill="white" opacity="0.9"/>
+    <!-- top disc -->
+    <ellipse cx="100" cy="58" rx="38" ry="12" fill="white" opacity="0.85"/>
+    <!-- spin tip -->
+    <ellipse cx="100" cy="172" rx="8" ry="5" fill="white" opacity="0.8"/>
+    <!-- color bands -->
+    <line x1="60" y1="110" x2="140" y2="110" stroke="rgba(255,200,0,0.4)" stroke-width="8"/>
+    <line x1="68" y1="135" x2="132" y2="135" stroke="rgba(255,100,100,0.4)" stroke-width="8"/>
+    <!-- spin lines -->
+    <path d="M55,170 Q80,185 100,175" stroke="white" stroke-width="3" fill="none" opacity="0.4" stroke-linecap="round"/>
+    <path d="M145,170 Q120,185 100,175" stroke="white" stroke-width="3" fill="none" opacity="0.4" stroke-linecap="round"/>
+  </svg>`,
+
+  HOT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- sun hot -->
+    <circle cx="100" cy="95" r="48" fill="white" opacity="0.9"/>
+    <!-- rays -->
+    <g stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.7">
+      <line x1="100" y1="28" x2="100" y2="14"/>
+      <line x1="100" y1="162" x2="100" y2="176"/>
+      <line x1="33" y1="95" x2="19" y2="95"/>
+      <line x1="167" y1="95" x2="181" y2="95"/>
+      <line x1="53" y1="48" x2="43" y2="38"/>
+      <line x1="147" y1="142" x2="157" y2="152"/>
+      <line x1="147" y1="48" x2="157" y2="38"/>
+      <line x1="53" y1="142" x2="43" y2="152"/>
+    </g>
+    <!-- thermometer -->
+    <rect x="92" y="62" width="16" height="52" rx="8" fill="rgba(255,100,80,0.4)"/>
+    <circle cx="100" cy="118" r="12" fill="rgba(255,80,60,0.5)"/>
+    <rect x="96" y="72" width="8" height="42" rx="4" fill="rgba(255,80,60,0.6)"/>
+    <!-- wavy heat lines above sun -->
+    <path d="M70,18 Q75,10 80,18 Q85,26 90,18" stroke="white" stroke-width="2.5" fill="none" opacity="0.5" stroke-linecap="round"/>
+    <path d="M110,18 Q115,10 120,18 Q125,26 130,18" stroke="white" stroke-width="2.5" fill="none" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+
+  WET: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- rain cloud -->
+    <circle cx="80" cy="72" r="28" fill="white" opacity="0.9"/>
+    <circle cx="110" cy="65" r="32" fill="white" opacity="0.9"/>
+    <circle cx="140" cy="75" r="22" fill="white" opacity="0.9"/>
+    <rect x="52" y="78" width="110" height="22" fill="white" opacity="0.9"/>
+    <!-- raindrops -->
+    <ellipse cx="70" cy="120" rx="5" ry="9" fill="white" opacity="0.85"/>
+    <ellipse cx="95" cy="135" rx="5" ry="9" fill="white" opacity="0.85"/>
+    <ellipse cx="120" cy="118" rx="5" ry="9" fill="white" opacity="0.85"/>
+    <ellipse cx="145" cy="133" rx="5" ry="9" fill="white" opacity="0.85"/>
+    <ellipse cx="80" cy="155" rx="5" ry="9" fill="white" opacity="0.7"/>
+    <ellipse cx="110" cy="158" rx="5" ry="9" fill="white" opacity="0.7"/>
+    <ellipse cx="135" cy="158" rx="5" ry="9" fill="white" opacity="0.7"/>
+    <!-- puddle -->
+    <ellipse cx="100" cy="185" rx="55" ry="10" fill="white" opacity="0.4"/>
+  </svg>`,
+
+  BED: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- bed frame -->
+    <rect x="22" y="108" width="156" height="62" rx="8" fill="white" opacity="0.9"/>
+    <!-- headboard -->
+    <rect x="22" y="70" width="28" height="105" rx="8" fill="white" opacity="0.9"/>
+    <!-- footboard -->
+    <rect x="150" y="88" width="28" height="87" rx="8" fill="white" opacity="0.9"/>
+    <!-- mattress -->
+    <rect x="50" y="102" width="100" height="25" rx="6" fill="rgba(255,255,255,0.6)"/>
+    <!-- pillow -->
+    <rect x="58" y="90" width="40" height="24" rx="10" fill="white" opacity="0.85"/>
+    <!-- blanket -->
+    <rect x="50" y="120" width="100" height="45" rx="6" fill="rgba(255,255,255,0.5)"/>
+    <!-- blanket fold -->
+    <path d="M50,132 Q100,140 150,132" stroke="rgba(255,255,255,0.6)" stroke-width="3" fill="none"/>
+    <!-- legs -->
+    <rect x="30" y="168" width="12" height="20" rx="4" fill="white" opacity="0.8"/>
+    <rect x="158" y="168" width="12" height="20" rx="4" fill="white" opacity="0.8"/>
+  </svg>`,
+
+  RED: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- paint palette with red -->
+    <ellipse cx="100" cy="120" rx="70" ry="55" fill="white" opacity="0.85"/>
+    <circle cx="60" cy="100" r="14" fill="rgba(255,100,100,0.7)"/>
+    <circle cx="95" cy="82" r="14" fill="rgba(255,180,50,0.5)"/>
+    <circle cx="135" cy="98" r="14" fill="rgba(100,200,100,0.5)"/>
+    <circle cx="128" cy="138" r="14" fill="rgba(100,150,255,0.5)"/>
+    <circle cx="72" cy="142" r="14" fill="rgba(200,100,255,0.5)"/>
+    <!-- thumb hole -->
+    <circle cx="100" cy="148" r="12" fill="rgba(0,0,0,0.08)"/>
+    <!-- paintbrush -->
+    <rect x="128" y="45" width="10" height="60" rx="5" fill="white" opacity="0.9" transform="rotate(35,133,75)"/>
+    <ellipse cx="146" cy="55" rx="6" ry="12" fill="rgba(255,100,100,0.7)" transform="rotate(35,146,55)"/>
+    <!-- RED label arrow -->
+    <text x="55" y="105" font-size="11" fill="rgba(255,255,255,0.9)" font-family="sans-serif" font-weight="bold">RED</text>
+  </svg>`,
+
+  LEG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- simplified human leg -->
+    <!-- upper leg -->
+    <rect x="78" y="30" width="44" height="88" rx="22" fill="white" opacity="0.9"/>
+    <!-- knee -->
+    <circle cx="100" cy="118" r="24" fill="white" opacity="0.9"/>
+    <!-- lower leg -->
+    <rect x="82" y="118" width="36" height="70" rx="18" fill="white" opacity="0.9"/>
+    <!-- foot -->
+    <ellipse cx="112" cy="188" rx="28" ry="10" fill="white" opacity="0.9"/>
+    <!-- kneecap detail -->
+    <ellipse cx="100" cy="118" rx="14" ry="12" fill="rgba(0,0,0,0.06)"/>
+  </svg>`,
+
+  JAM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- jar body -->
+    <rect x="55" y="80" width="90" height="100" rx="10" fill="white" opacity="0.9"/>
+    <!-- jar neck -->
+    <rect x="68" y="60" width="64" height="28" rx="6" fill="white" opacity="0.9"/>
+    <!-- lid -->
+    <rect x="60" y="48" width="80" height="20" rx="8" fill="white" opacity="0.75"/>
+    <!-- jam fill -->
+    <rect x="58" y="110" width="84" height="68" rx="0 0 10 10" fill="rgba(200,50,100,0.35)"/>
+    <!-- label -->
+    <rect x="65" y="118" width="70" height="38" rx="5" fill="rgba(255,255,255,0.4)"/>
+    <text x="100" y="143" text-anchor="middle" font-size="16" fill="rgba(180,40,80,0.7)" font-family="sans-serif" font-weight="bold">JAM</text>
+    <!-- shine -->
+    <ellipse cx="75" cy="96" rx="8" ry="14" fill="rgba(255,255,255,0.4)" transform="rotate(-20,75,96)"/>
+  </svg>`,
+
+  MAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- map paper -->
+    <polygon points="30,40 90,30 110,170 50,180" fill="white" opacity="0.9"/>
+    <polygon points="90,30 150,40 170,180 110,170" fill="white" opacity="0.85"/>
+    <!-- fold line -->
+    <line x1="100" y1="30" x2="110" y2="170" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+    <!-- roads -->
+    <path d="M50,80 Q80,95 110,85 Q140,75 158,100" stroke="rgba(0,0,0,0.12)" stroke-width="4" fill="none"/>
+    <path d="M60,130 Q90,120 120,135 Q145,148 158,140" stroke="rgba(0,0,0,0.1)" stroke-width="3" fill="none"/>
+    <!-- river -->
+    <path d="M40,110 Q70,105 95,115 Q120,125 165,115" stroke="rgba(100,180,255,0.4)" stroke-width="6" fill="none"/>
+    <!-- location pin -->
+    <circle cx="120" cy="88" r="10" fill="#ff6b6b" opacity="0.8"/>
+    <polygon points="120,105 113,88 127,88" fill="#ff6b6b" opacity="0.8"/>
+    <!-- compass -->
+    <circle cx="52" cy="58" r="12" fill="rgba(255,255,255,0.5)" stroke="rgba(0,0,0,0.1)" stroke-width="1"/>
+    <text x="52" y="62" text-anchor="middle" font-size="10" fill="rgba(0,0,0,0.3)" font-family="sans-serif">N</text>
+  </svg>`,
+
+  NET: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- net frame (soccer goal) -->
+    <rect x="30" y="55" width="140" height="95" rx="4" stroke="white" stroke-width="6" fill="none" opacity="0.9"/>
+    <!-- net grid horizontal -->
+    <line x1="30" y1="75" x2="170" y2="75" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="30" y1="95" x2="170" y2="95" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="30" y1="115" x2="170" y2="115" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="30" y1="135" x2="170" y2="135" stroke="white" stroke-width="2" opacity="0.6"/>
+    <!-- net grid vertical -->
+    <line x1="57" y1="55" x2="57" y2="150" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="84" y1="55" x2="84" y2="150" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="111" y1="55" x2="111" y2="150" stroke="white" stroke-width="2" opacity="0.6"/>
+    <line x1="138" y1="55" x2="138" y2="150" stroke="white" stroke-width="2" opacity="0.6"/>
+    <!-- ground line -->
+    <line x1="20" y1="150" x2="180" y2="150" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+    <!-- ball -->
+    <circle cx="100" cy="105" r="22" fill="white" opacity="0.85"/>
+    <path d="M88,88 Q100,82 112,88" stroke="rgba(0,0,0,0.15)" stroke-width="2" fill="none"/>
+    <path d="M82,105 Q100,112 118,105" stroke="rgba(0,0,0,0.15)" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  POT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- pot body -->
+    <path d="M48,88 Q45,170 100,175 Q155,170 152,88 Z" fill="white" opacity="0.9"/>
+    <!-- rim -->
+    <ellipse cx="100" cy="88" rx="52" ry="14" fill="white" opacity="0.9"/>
+    <!-- lid -->
+    <ellipse cx="100" cy="72" rx="52" ry="14" fill="white" opacity="0.85"/>
+    <!-- lid knob -->
+    <ellipse cx="100" cy="58" rx="14" ry="7" fill="white" opacity="0.9"/>
+    <!-- handles -->
+    <path d="M48,100 Q28,100 28,118 Q28,136 48,136" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <path d="M152,100 Q172,100 172,118 Q172,136 152,136" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- steam -->
+    <path d="M82,55 Q78,42 82,30" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+    <path d="M100,52 Q96,39 100,27" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+    <path d="M118,55 Q114,42 118,30" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+
+  GUM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- gum pack -->
+    <rect x="50" y="55" width="100" height="130" rx="12" fill="white" opacity="0.9"/>
+    <!-- label area -->
+    <rect x="58" y="68" width="84" height="55" rx="6" fill="rgba(255,150,180,0.35)"/>
+    <!-- sticks showing -->
+    <rect x="65" y="138" width="22" height="35" rx="4" fill="rgba(255,200,220,0.6)"/>
+    <rect x="93" y="138" width="22" height="35" rx="4" fill="rgba(255,200,220,0.6)"/>
+    <rect x="121" y="138" width="22" height="35" rx="4" fill="rgba(255,200,220,0.6)"/>
+    <!-- brand text -->
+    <text x="100" y="102" text-anchor="middle" font-size="22" fill="rgba(255,100,150,0.7)" font-family="sans-serif" font-weight="bold">GUM</text>
+    <!-- bubble -->
+    <circle cx="152" cy="62" r="24" fill="rgba(255,180,210,0.5)"/>
+    <circle cx="152" cy="62" r="18" fill="rgba(255,180,210,0.4)"/>
+    <ellipse cx="144" cy="54" rx="6" ry="4" fill="rgba(255,255,255,0.5)"/>
+  </svg>`,
+
+  DIG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- ground -->
+    <rect x="15" y="130" width="170" height="65" rx="8" fill="rgba(255,255,255,0.3)"/>
+    <!-- dirt pile -->
+    <ellipse cx="148" cy="130" rx="30" ry="14" fill="rgba(255,255,255,0.5)"/>
+    <!-- hole -->
+    <ellipse cx="80" cy="132" rx="38" ry="12" fill="rgba(0,0,0,0.15)"/>
+    <!-- shovel -->
+    <rect x="95" y="40" width="10" height="95" rx="5" fill="white" opacity="0.9" transform="rotate(15,100,90)"/>
+    <rect x="78" y="118" width="40" height="28" rx="5" fill="white" opacity="0.9" transform="rotate(15,98,132)"/>
+    <line x1="82" y1="42" x2="95" y2="42" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+  </svg>`,
+
+  HOP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- frog body -->
+    <ellipse cx="100" cy="138" rx="42" ry="34" fill="white" opacity="0.9"/>
+    <!-- head -->
+    <ellipse cx="100" cy="96" rx="36" ry="28" fill="white" opacity="0.9"/>
+    <!-- eyes on top -->
+    <circle cx="82" cy="74" r="14" fill="white" opacity="0.9"/>
+    <circle cx="118" cy="74" r="14" fill="white" opacity="0.9"/>
+    <circle cx="82" cy="74" r="8" fill="#333"/>
+    <circle cx="118" cy="74" r="8" fill="#333"/>
+    <circle cx="84" cy="72" r="2.5" fill="white"/>
+    <circle cx="120" cy="72" r="2.5" fill="white"/>
+    <!-- mouth -->
+    <path d="M82,108 Q100,118 118,108" stroke="#aaa" stroke-width="2.5" fill="none"/>
+    <!-- front legs up (hopping) -->
+    <path d="M62,120 Q42,95 50,78" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <path d="M138,120 Q158,95 150,78" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- back legs extended -->
+    <path d="M68,158 Q42,175 30,162" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <path d="M132,158 Q158,175 170,162" stroke="white" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- jump arc -->
+    <path d="M30,185 Q100,155 170,185" stroke="white" stroke-width="2.5" stroke-dasharray="6,4" fill="none" opacity="0.4"/>
+  </svg>`,
+
+  LOG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- log cylinder side -->
+    <rect x="25" y="90" width="150" height="60" rx="5" fill="white" opacity="0.9"/>
+    <!-- left end circle -->
+    <ellipse cx="25" cy="120" rx="12" ry="30" fill="white" opacity="0.85"/>
+    <!-- right end circle with rings -->
+    <ellipse cx="175" cy="120" rx="12" ry="30" fill="white" opacity="0.9"/>
+    <ellipse cx="175" cy="120" rx="8" ry="22" fill="rgba(0,0,0,0.06)"/>
+    <ellipse cx="175" cy="120" rx="5" ry="14" fill="rgba(0,0,0,0.06)"/>
+    <ellipse cx="175" cy="120" rx="2" ry="6" fill="rgba(0,0,0,0.06)"/>
+    <!-- bark lines -->
+    <path d="M50,90 Q55,120 50,150" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+    <path d="M90,90 Q95,120 90,150" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+    <path d="M130,90 Q135,120 130,150" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  MUD: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- mud puddle -->
+    <ellipse cx="100" cy="155" rx="80" ry="30" fill="rgba(255,255,255,0.6)"/>
+    <ellipse cx="100" cy="155" rx="65" ry="22" fill="rgba(255,255,255,0.5)"/>
+    <!-- splashes -->
+    <ellipse cx="38" cy="138" rx="10" ry="18" fill="white" opacity="0.7" transform="rotate(-25,38,138)"/>
+    <ellipse cx="162" cy="140" rx="10" ry="18" fill="white" opacity="0.7" transform="rotate(25,162,140)"/>
+    <ellipse cx="80" cy="125" rx="8" ry="16" fill="white" opacity="0.7" transform="rotate(-10,80,125)"/>
+    <ellipse cx="130" cy="122" rx="8" ry="16" fill="white" opacity="0.7" transform="rotate(10,130,122)"/>
+    <ellipse cx="100" cy="118" rx="8" ry="18" fill="white" opacity="0.8"/>
+    <!-- small droplets -->
+    <circle cx="60" cy="110" r="5" fill="white" opacity="0.6"/>
+    <circle cx="142" cy="108" r="5" fill="white" opacity="0.6"/>
+    <circle cx="110" cy="100" r="4" fill="white" opacity="0.5"/>
+    <!-- mud texture blobs -->
+    <ellipse cx="85" cy="155" rx="14" ry="8" fill="rgba(0,0,0,0.08)"/>
+    <ellipse cx="115" cy="158" rx="12" ry="7" fill="rgba(0,0,0,0.08)"/>
+  </svg>`,
+
+  NUT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- acorn cup -->
+    <ellipse cx="100" cy="85" rx="42" ry="20" fill="white" opacity="0.7"/>
+    <path d="M58,85 Q62,110 100,112 Q138,110 142,85 Z" fill="white" opacity="0.7"/>
+    <!-- acorn body -->
+    <ellipse cx="100" cy="138" rx="38" ry="46" fill="white" opacity="0.9"/>
+    <!-- stem -->
+    <rect x="96" y="60" width="8" height="22" rx="4" fill="white" opacity="0.9"/>
+    <!-- leaf -->
+    <path d="M104,65 Q122,48 128,58 Q118,70 104,65 Z" fill="white" opacity="0.75"/>
+    <!-- texture lines on cap -->
+    <line x1="68" y1="95" x2="132" y2="95" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+    <line x1="65" y1="103" x2="135" y2="103" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+  </svg>`,
+
+  PAN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- pan body -->
+    <ellipse cx="92" cy="130" rx="65" ry="50" fill="white" opacity="0.9"/>
+    <!-- pan rim -->
+    <ellipse cx="92" cy="90" rx="65" ry="16" fill="white" opacity="0.9"/>
+    <!-- pan inside -->
+    <ellipse cx="92" cy="90" rx="55" ry="12" fill="rgba(0,0,0,0.06)"/>
+    <!-- handle -->
+    <rect x="155" y="84" width="32" height="14" rx="7" fill="white" opacity="0.9"/>
+    <!-- egg in pan -->
+    <ellipse cx="92" cy="108" rx="36" ry="26" fill="rgba(255,240,180,0.5)"/>
+    <circle cx="92" cy="108" r="14" fill="rgba(255,255,255,0.7)"/>
+    <!-- steam -->
+    <path d="M68,75 Q64,62 68,50" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+    <path d="M92,72 Q88,59 92,47" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+
+  RIB: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- meat/ribs on bone -->
+    <!-- bone shape -->
+    <path d="M55,170 Q52,140 70,120 Q100,90 130,120 Q148,140 145,170" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <!-- meat on top -->
+    <path d="M60,155 Q65,110 100,90 Q135,110 140,155 Q120,168 100,168 Q80,168 60,155 Z" fill="white" opacity="0.85"/>
+    <!-- bone ends -->
+    <circle cx="55" cy="172" r="14" fill="white" opacity="0.9"/>
+    <circle cx="145" cy="172" r="14" fill="white" opacity="0.9"/>
+    <!-- meat texture -->
+    <path d="M72,140 Q100,128 128,140" stroke="rgba(0,0,0,0.1)" stroke-width="2" fill="none"/>
+    <path d="M75,155 Q100,145 125,155" stroke="rgba(0,0,0,0.1)" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  SAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- tree trunk -->
+    <rect x="82" y="80" width="36" height="110" rx="8" fill="white" opacity="0.9"/>
+    <!-- tree top -->
+    <circle cx="100" cy="68" r="50" fill="white" opacity="0.85"/>
+    <circle cx="68" cy="80" r="35" fill="white" opacity="0.8"/>
+    <circle cx="132" cy="80" r="35" fill="white" opacity="0.8"/>
+    <!-- sap drip -->
+    <path d="M100,105 Q96,130 100,145" stroke="rgba(255,200,50,0.7)" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="100" cy="149" rx="7" ry="9" fill="rgba(255,200,50,0.65)"/>
+    <!-- tap/spile -->
+    <rect x="108" y="110" width="18" height="8" rx="4" fill="rgba(255,255,255,0.6)"/>
+    <!-- small bucket -->
+    <path d="M120,118 L126,138 Q120,142 114,138 L120,118 Z" fill="rgba(255,255,255,0.5)"/>
+  </svg>`,
+
+  TIN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- tin can -->
+    <rect x="58" y="58" width="84" height="118" rx="5" fill="white" opacity="0.9"/>
+    <!-- top -->
+    <ellipse cx="100" cy="58" rx="42" ry="12" fill="white" opacity="0.9"/>
+    <!-- bottom -->
+    <ellipse cx="100" cy="176" rx="42" ry="12" fill="rgba(255,255,255,0.7)"/>
+    <!-- label -->
+    <rect x="62" y="90" width="76" height="56" fill="rgba(0,0,0,0.07)"/>
+    <!-- ridges -->
+    <line x1="58" y1="72" x2="142" y2="72" stroke="rgba(0,0,0,0.07)" stroke-width="3"/>
+    <line x1="58" y1="162" x2="142" y2="162" stroke="rgba(0,0,0,0.07)" stroke-width="3"/>
+    <!-- shine -->
+    <rect x="68" y="62" width="12" height="110" rx="6" fill="rgba(255,255,255,0.25)"/>
+    <!-- label lines -->
+    <line x1="72" y1="108" x2="128" y2="108" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+    <line x1="72" y1="122" x2="128" y2="122" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+  </svg>`,
+
+  VAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- large barrel/vat -->
+    <rect x="38" y="70" width="124" height="110" rx="8" fill="white" opacity="0.9"/>
+    <!-- top ellipse -->
+    <ellipse cx="100" cy="70" rx="62" ry="18" fill="white" opacity="0.9"/>
+    <!-- liquid inside -->
+    <rect x="42" y="110" width="116" height="68" rx="0 0 8 8" fill="rgba(255,180,50,0.3)"/>
+    <!-- liquid surface -->
+    <ellipse cx="100" cy="110" rx="58" ry="14" fill="rgba(255,200,80,0.35)"/>
+    <!-- hoops/bands -->
+    <rect x="35" y="98" width="130" height="10" rx="3" fill="rgba(0,0,0,0.08)"/>
+    <rect x="35" y="150" width="130" height="10" rx="3" fill="rgba(0,0,0,0.08)"/>
+    <!-- staves lines -->
+    <line x1="62" y1="72" x2="55" y2="178" stroke="rgba(0,0,0,0.06)" stroke-width="2"/>
+    <line x1="100" y1="70" x2="100" y2="178" stroke="rgba(0,0,0,0.06)" stroke-width="2"/>
+    <line x1="138" y1="72" x2="145" y2="178" stroke="rgba(0,0,0,0.06)" stroke-width="2"/>
+  </svg>`,
+
+  WAX: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- candle -->
+    <rect x="72" y="95" width="56" height="95" rx="8" fill="white" opacity="0.9"/>
+    <!-- wax drips -->
+    <path d="M72,108 Q62,115 65,128" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M128,112 Q138,118 136,130" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <!-- wick -->
+    <rect x="97" y="78" width="6" height="20" rx="3" fill="white" opacity="0.9"/>
+    <!-- flame -->
+    <ellipse cx="100" cy="68" rx="12" ry="18" fill="rgba(255,200,50,0.8)"/>
+    <ellipse cx="100" cy="72" rx="7" ry="12" fill="rgba(255,150,30,0.7)"/>
+    <ellipse cx="100" cy="76" rx="4" ry="7" fill="rgba(255,80,20,0.6)"/>
+    <!-- glow -->
+    <circle cx="100" cy="70" r="28" fill="rgba(255,220,100,0.12)"/>
+    <!-- candle base -->
+    <ellipse cx="100" cy="190" rx="32" ry="8" fill="white" opacity="0.7"/>
+  </svg>`,
+
+  YAM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- yam/sweet potato shape -->
+    <ellipse cx="100" cy="118" rx="72" ry="52" fill="white" opacity="0.9" transform="rotate(-10,100,118)"/>
+    <!-- texture bumps -->
+    <ellipse cx="65" cy="100" rx="12" ry="8" fill="rgba(0,0,0,0.06)" transform="rotate(-10,65,100)"/>
+    <ellipse cx="130" cy="108" rx="12" ry="8" fill="rgba(0,0,0,0.06)" transform="rotate(-10,130,108)"/>
+    <ellipse cx="95" cy="88" rx="10" ry="7" fill="rgba(0,0,0,0.06)" transform="rotate(-10,95,88)"/>
+    <!-- root tips -->
+    <path d="M165,112 Q182,118 178,130" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M163,128 Q178,136 172,146" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M35,108 Q18,112 22,124" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <!-- cross section circle hint -->
+    <circle cx="100" cy="45" r="28" fill="white" opacity="0.75"/>
+    <circle cx="100" cy="45" r="20" fill="rgba(255,180,60,0.35)"/>
+    <circle cx="100" cy="45" r="10" fill="rgba(255,150,40,0.4)"/>
+  </svg>`,
+
+  ZAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- lightning bolt -->
+    <polygon points="115,18 68,105 100,105 85,182 148,82 112,82" fill="white" opacity="0.92"/>
+    <!-- glow rings -->
+    <circle cx="100" cy="100" r="72" fill="none" stroke="white" stroke-width="3" opacity="0.2"/>
+    <circle cx="100" cy="100" r="56" fill="none" stroke="white" stroke-width="3" opacity="0.2"/>
+    <!-- spark dots -->
+    <circle cx="45" cy="55" r="6" fill="white" opacity="0.7"/>
+    <circle cx="160" cy="48" r="5" fill="white" opacity="0.6"/>
+    <circle cx="168" cy="148" r="6" fill="white" opacity="0.7"/>
+    <circle cx="38" cy="155" r="4" fill="white" opacity="0.5"/>
+    <!-- small sparks -->
+    <line x1="40" y1="48" x2="52" y2="60" stroke="white" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+    <line x1="52" y1="48" x2="40" y2="60" stroke="white" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+    <line x1="155" y1="155" x2="165" y2="165" stroke="white" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+    <line x1="165" y1="155" x2="155" y2="165" stroke="white" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+
+  ANT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- three body segments -->
+    <circle cx="100" cy="72" r="18" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="108" r="22" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="150" r="28" fill="white" opacity="0.9"/>
+    <!-- antennae -->
+    <path d="M92,56 Q78,32 62,28" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <path d="M108,56 Q122,32 138,28" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <circle cx="62" cy="28" r="5" fill="white" opacity="0.9"/>
+    <circle cx="138" cy="28" r="5" fill="white" opacity="0.9"/>
+    <!-- eyes -->
+    <circle cx="93" cy="68" r="4" fill="#333"/>
+    <circle cx="107" cy="68" r="4" fill="#333"/>
+    <!-- 6 legs -->
+    <line x1="78" y1="100" x2="52" y2="85" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="78" y1="110" x2="48" y2="108" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="78" y1="120" x2="52" y2="135" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="122" y1="100" x2="148" y2="85" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="122" y1="110" x2="152" y2="108" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+    <line x1="122" y1="120" x2="148" y2="135" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  </svg>`,
+
+  BUD: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- stem -->
+    <rect x="96" y="120" width="8" height="70" rx="4" fill="white" opacity="0.9"/>
+    <!-- leaves -->
+    <path d="M100,155 Q72,140 68,120 Q88,118 100,155 Z" fill="white" opacity="0.8"/>
+    <path d="M100,148 Q128,133 132,113 Q112,111 100,148 Z" fill="white" opacity="0.7"/>
+    <!-- bud -->
+    <ellipse cx="100" cy="92" rx="28" ry="42" fill="white" opacity="0.9"/>
+    <!-- petal hints -->
+    <path d="M78,80 Q100,55 122,80" stroke="rgba(255,180,200,0.5)" stroke-width="3" fill="none"/>
+    <path d="M74,95 Q100,75 126,95" stroke="rgba(255,180,200,0.4)" stroke-width="2" fill="none"/>
+    <!-- small petals opening -->
+    <path d="M88,55 Q80,38 72,42 Q78,58 88,55 Z" fill="rgba(255,180,200,0.6)"/>
+    <path d="M112,55 Q120,38 128,42 Q122,58 112,55 Z" fill="rgba(255,180,200,0.6)"/>
+    <path d="M100,48 Q100,28 92,26 Q90,42 100,48 Z" fill="rgba(255,200,220,0.6)"/>
+  </svg>`,
+
+  COP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- police officer figure -->
+    <!-- head -->
+    <circle cx="100" cy="52" r="24" fill="white" opacity="0.9"/>
+    <!-- police hat -->
+    <rect x="72" y="30" width="56" height="18" rx="5" fill="white" opacity="0.9"/>
+    <rect x="64" y="44" width="72" height="10" rx="4" fill="white" opacity="0.75"/>
+    <!-- badge on hat -->
+    <polygon points="100,34 103,40 109,40 104,44 106,50 100,46 94,50 96,44 91,40 97,40" fill="rgba(255,200,50,0.7)"/>
+    <!-- body / uniform -->
+    <rect x="74" y="76" width="52" height="68" rx="10" fill="white" opacity="0.9"/>
+    <!-- badge on chest -->
+    <polygon points="100,88 103,94 109,94 104,98 106,104 100,100 94,104 96,98 91,94 97,94" fill="rgba(255,200,50,0.65)"/>
+    <!-- arms -->
+    <rect x="44" y="78" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <rect x="126" y="78" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <!-- legs -->
+    <rect x="76" y="140" width="20" height="52" rx="10" fill="white" opacity="0.9"/>
+    <rect x="104" y="140" width="20" height="52" rx="10" fill="white" opacity="0.9"/>
+    <!-- face -->
+    <circle cx="92" cy="50" r="4" fill="#333"/>
+    <circle cx="108" cy="50" r="4" fill="#333"/>
+    <path d="M91,62 Q100,68 109,62" stroke="#bbb" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  DEN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- cave entrance -->
+    <path d="M20,185 Q20,80 100,55 Q180,80 180,185 Z" fill="white" opacity="0.85"/>
+    <!-- cave dark inside -->
+    <path d="M40,185 Q40,100 100,80 Q160,100 160,185 Z" fill="rgba(0,0,0,0.15)"/>
+    <!-- rocks on ground -->
+    <ellipse cx="55" cy="182" rx="22" ry="10" fill="white" opacity="0.7"/>
+    <ellipse cx="150" cy="180" rx="18" ry="9" fill="white" opacity="0.7"/>
+    <!-- bear silhouette inside -->
+    <ellipse cx="100" cy="155" rx="28" ry="22" fill="rgba(255,255,255,0.25)"/>
+    <circle cx="100" cy="128" r="18" fill="rgba(255,255,255,0.25)"/>
+    <ellipse cx="88" cy="118" rx="7" ry="9" fill="rgba(255,255,255,0.2)"/>
+    <ellipse cx="112" cy="118" rx="7" ry="9" fill="rgba(255,255,255,0.2)"/>
+    <!-- ground line -->
+    <line x1="15" y1="185" x2="185" y2="185" stroke="white" stroke-width="4" opacity="0.5"/>
+  </svg>`,
+
+  EGG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- egg shape -->
+    <path d="M100,28 Q148,28 162,100 Q162,165 100,178 Q38,165 38,100 Q38,28 100,28 Z" fill="white" opacity="0.9"/>
+    <!-- crack lines -->
+    <path d="M88,85 L95,92 L85,100 L94,108" stroke="rgba(0,0,0,0.15)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <!-- shine -->
+    <ellipse cx="78" cy="75" rx="16" ry="24" fill="rgba(255,255,255,0.4)" transform="rotate(-20,78,75)"/>
+    <!-- nest hint at base -->
+    <path d="M55,172 Q100,185 145,172" stroke="rgba(0,0,0,0.08)" stroke-width="5" fill="none"/>
+    <path d="M62,178 Q100,188 138,178" stroke="rgba(0,0,0,0.06)" stroke-width="4" fill="none"/>
+  </svg>`,
+
+  FIG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- fig body -->
+    <path d="M100,45 Q148,45 155,115 Q155,175 100,182 Q45,175 45,115 Q45,45 100,45 Z" fill="white" opacity="0.9"/>
+    <!-- fig crown at top -->
+    <path d="M82,48 Q80,30 88,28 Q92,42 100,45 Q108,42 112,28 Q120,30 118,48" fill="white" opacity="0.8"/>
+    <!-- stem -->
+    <rect x="96" y="28" width="8" height="18" rx="4" fill="white" opacity="0.9"/>
+    <!-- leaf -->
+    <path d="M104,32 Q122,20 130,30 Q118,42 104,32 Z" fill="white" opacity="0.75"/>
+    <!-- inner color hint -->
+    <path d="M100,60 Q138,62 145,115 Q142,165 100,170 Q58,165 55,115 Q62,62 100,60 Z" fill="rgba(180,80,80,0.18)"/>
+    <!-- seeds line -->
+    <ellipse cx="85" cy="120" rx="5" ry="7" fill="rgba(0,0,0,0.08)"/>
+    <ellipse cx="100" cy="112" rx="5" ry="7" fill="rgba(0,0,0,0.08)"/>
+    <ellipse cx="115" cy="120" rx="5" ry="7" fill="rgba(0,0,0,0.08)"/>
+    <ellipse cx="92" cy="138" rx="5" ry="7" fill="rgba(0,0,0,0.08)"/>
+    <ellipse cx="108" cy="138" rx="5" ry="7" fill="rgba(0,0,0,0.08)"/>
+  </svg>`,
+
+  GEL: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- tube -->
+    <rect x="60" y="68" width="80" height="115" rx="10" fill="white" opacity="0.9"/>
+    <!-- tube cap -->
+    <rect x="74" y="48" width="52" height="26" rx="8" fill="white" opacity="0.85"/>
+    <rect x="82" y="38" width="36" height="16" rx="6" fill="white" opacity="0.75"/>
+    <!-- squeeze lines on tube -->
+    <line x1="68" y1="140" x2="132" y2="140" stroke="rgba(0,0,0,0.07)" stroke-width="3"/>
+    <line x1="68" y1="155" x2="132" y2="155" stroke="rgba(0,0,0,0.07)" stroke-width="3"/>
+    <!-- label -->
+    <rect x="68" y="88" width="64" height="40" rx="5" fill="rgba(100,200,255,0.25)"/>
+    <text x="100" y="114" text-anchor="middle" font-size="16" fill="rgba(50,150,220,0.7)" font-family="sans-serif" font-weight="bold">GEL</text>
+    <!-- gel squirt -->
+    <path d="M100,68 Q102,52 110,40 Q118,30 126,28" stroke="rgba(100,220,255,0.6)" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <ellipse cx="128" cy="26" rx="10" ry="7" fill="rgba(100,220,255,0.5)"/>
+  </svg>`,
+
+  HUG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- left person -->
+    <circle cx="65" cy="55" r="20" fill="white" opacity="0.9"/>
+    <rect x="50" y="75" width="30" height="50" rx="10" fill="white" opacity="0.9"/>
+    <!-- right person -->
+    <circle cx="135" cy="55" r="20" fill="white" opacity="0.9"/>
+    <rect x="120" y="75" width="30" height="50" rx="10" fill="white" opacity="0.9"/>
+    <!-- left arm hugging -->
+    <path d="M80,85 Q100,78 120,88 Q125,100 122,115 Q105,108 100,110 Q95,108 78,115 Q75,100 80,85 Z" fill="white" opacity="0.85"/>
+    <!-- hearts above -->
+    <path d="M90,35 Q90,28 96,28 Q100,28 100,32 Q100,28 104,28 Q110,28 110,35 Q110,42 100,48 Q90,42 90,35 Z" fill="rgba(255,100,150,0.6)"/>
+    <path d="M72,22 Q72,17 76,17 Q79,17 79,20 Q79,17 82,17 Q86,17 86,22 Q86,27 79,31 Q72,27 72,22 Z" fill="rgba(255,100,150,0.5)"/>
+    <path d="M114,22 Q114,17 118,17 Q121,17 121,20 Q121,17 124,17 Q128,17 128,22 Q128,27 121,31 Q114,27 114,22 Z" fill="rgba(255,100,150,0.5)"/>
+    <!-- legs -->
+    <rect x="52" y="122" width="12" height="42" rx="6" fill="white" opacity="0.9"/>
+    <rect x="68" y="122" width="12" height="42" rx="6" fill="white" opacity="0.9"/>
+    <rect x="120" y="122" width="12" height="42" rx="6" fill="white" opacity="0.9"/>
+    <rect x="136" y="122" width="12" height="42" rx="6" fill="white" opacity="0.9"/>
+  </svg>`,
+
+  ICE: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- ice cube main -->
+    <polygon points="100,28 168,62 168,138 100,172 32,138 32,62" fill="white" opacity="0.85"/>
+    <!-- top face -->
+    <polygon points="100,28 168,62 100,95 32,62" fill="rgba(200,240,255,0.5)"/>
+    <!-- right face -->
+    <polygon points="168,62 168,138 100,172 100,95" fill="rgba(150,210,255,0.35)"/>
+    <!-- edge lines -->
+    <line x1="100" y1="95" x2="100" y2="172" stroke="rgba(255,255,255,0.6)" stroke-width="2"/>
+    <line x1="100" y1="95" x2="168" y2="62" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+    <line x1="100" y1="95" x2="32" y2="62" stroke="rgba(255,255,255,0.5)" stroke-width="2"/>
+    <!-- shine on top -->
+    <ellipse cx="88" cy="55" rx="18" ry="10" fill="rgba(255,255,255,0.4)" transform="rotate(-25,88,55)"/>
+    <!-- frost sparkles -->
+    <line x1="55" y1="85" x2="55" y2="75" stroke="white" stroke-width="2" opacity="0.5"/>
+    <line x1="50" y1="80" x2="60" y2="80" stroke="white" stroke-width="2" opacity="0.5"/>
+    <line x1="148" y1="105" x2="148" y2="95" stroke="white" stroke-width="2" opacity="0.5"/>
+    <line x1="143" y1="100" x2="153" y2="100" stroke="white" stroke-width="2" opacity="0.5"/>
+  </svg>`,
+
+  JET: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <!-- jet plane body -->
+    <path d="M22,105 Q80,90 155,100 Q170,102 180,108 Q170,114 155,116 Q80,126 22,105 Z" fill="white" opacity="0.9"/>
+    <!-- cockpit nose -->
+    <path d="M155,100 Q188,105 192,108 Q188,111 155,116 Z" fill="white" opacity="0.8"/>
+    <!-- wings -->
+    <path d="M90,100 Q80,68 50,55 Q62,80 90,100 Z" fill="white" opacity="0.85"/>
+    <path d="M90,116 Q80,148 50,162 Q62,136 90,116 Z" fill="white" opacity="0.85"/>
+    <!-- tail fins -->
+    <path d="M28,105 Q18,82 28,72 Q36,88 38,105 Z" fill="white" opacity="0.8"/>
+    <path d="M28,111 Q18,134 28,144 Q36,128 38,111 Z" fill="white" opacity="0.8"/>
+    <!-- engine under wing -->
+    <rect x="68" y="102" width="28" height="12" rx="6" fill="rgba(255,255,255,0.6)"/>
+    <!-- windows -->
+    <circle cx="148" cy="107" r="5" fill="rgba(150,220,255,0.5)"/>
+    <circle cx="130" cy="106" r="4" fill="rgba(150,220,255,0.5)"/>
+    <circle cx="114" cy="105" r="4" fill="rgba(150,220,255,0.5)"/>
+    <!-- thrust lines -->
+    <line x1="8" y1="104" x2="26" y2="104" stroke="white" stroke-width="4" opacity="0.5" stroke-linecap="round"/>
+    <line x1="4" y1="108" x2="24" y2="108" stroke="white" stroke-width="3" opacity="0.4" stroke-linecap="round"/>
+    <line x1="8" y1="112" x2="26" y2="112" stroke="white" stroke-width="4" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+  // ── 50 new words ──
+  OWL: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="140" rx="48" ry="52" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="82" r="42" fill="white" opacity="0.9"/>
+    <polygon points="80,48 70,22 92,44" fill="white" opacity="0.9"/>
+    <polygon points="120,48 130,22 108,44" fill="white" opacity="0.9"/>
+    <circle cx="84" cy="80" r="16" fill="rgba(255,200,50,0.3)" stroke="white" stroke-width="3"/>
+    <circle cx="116" cy="80" r="16" fill="rgba(255,200,50,0.3)" stroke="white" stroke-width="3"/>
+    <circle cx="84" cy="80" r="9" fill="#333"/>
+    <circle cx="116" cy="80" r="9" fill="#333"/>
+    <circle cx="87" cy="77" r="3" fill="white"/>
+    <circle cx="119" cy="77" r="3" fill="white"/>
+    <polygon points="100,92 95,100 105,100" fill="rgba(255,180,50,0.8)"/>
+    <path d="M60,130 Q100,120 140,130" stroke="rgba(0,0,0,0.08)" stroke-width="3" fill="none"/>
+    <line x1="72" y1="168" x2="65" y2="185" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+    <line x1="88" y1="170" x2="85" y2="188" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+    <line x1="112" y1="170" x2="115" y2="188" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+    <line x1="128" y1="168" x2="135" y2="185" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+  </svg>`,
+
+  FOX: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="145" rx="52" ry="42" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="85" r="38" fill="white" opacity="0.9"/>
+    <polygon points="72,55 58,18 90,50" fill="white" opacity="0.9"/>
+    <polygon points="128,55 142,18 110,50" fill="white" opacity="0.9"/>
+    <polygon points="74,52 62,24 88,48" fill="rgba(255,140,50,0.4)"/>
+    <polygon points="126,52 138,24 112,48" fill="rgba(255,140,50,0.4)"/>
+    <ellipse cx="100" cy="98" rx="20" ry="14" fill="rgba(255,255,255,0.6)"/>
+    <circle cx="86" cy="80" r="7" fill="#333"/>
+    <circle cx="114" cy="80" r="7" fill="#333"/>
+    <circle cx="88" cy="78" r="2" fill="white"/>
+    <circle cx="116" cy="78" r="2" fill="white"/>
+    <ellipse cx="100" cy="94" rx="8" ry="6" fill="#333"/>
+    <circle cx="97" cy="92" r="2" fill="white"/>
+    <line x1="62" y1="93" x2="90" y2="97" stroke="rgba(255,255,255,0.7)" stroke-width="2"/>
+    <line x1="138" y1="93" x2="110" y2="97" stroke="rgba(255,255,255,0.7)" stroke-width="2"/>
+    <path d="M38,158 Q18,128 30,100 Q42,118 52,148 Z" fill="white" opacity="0.85"/>
+    <ellipse cx="34" cy="100" rx="10" ry="7" fill="rgba(255,200,200,0.5)"/>
+  </svg>`,
+
+  BEE: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="115" rx="40" ry="55" fill="white" opacity="0.9"/>
+    <line x1="68" y1="95" x2="132" y2="95" stroke="rgba(255,200,0,0.5)" stroke-width="10"/>
+    <line x1="64" y1="113" x2="136" y2="113" stroke="rgba(255,200,0,0.5)" stroke-width="10"/>
+    <line x1="68" y1="131" x2="132" y2="131" stroke="rgba(255,200,0,0.5)" stroke-width="10"/>
+    <ellipse cx="100" cy="72" rx="24" ry="20" fill="white" opacity="0.9"/>
+    <circle cx="92" cy="68" r="5" fill="#333"/>
+    <circle cx="108" cy="68" r="5" fill="#333"/>
+    <ellipse cx="100" cy="78" rx="8" ry="5" fill="rgba(255,200,0,0.6)"/>
+    <line x1="104" y1="52" x2="118" y2="38" stroke="white" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+    <line x1="96" y1="52" x2="82" y2="38" stroke="white" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+    <ellipse cx="60" cy="108" rx="22" ry="12" fill="rgba(200,240,255,0.55)" transform="rotate(-30,60,108)"/>
+    <ellipse cx="140" cy="108" rx="22" ry="12" fill="rgba(200,240,255,0.55)" transform="rotate(30,140,108)"/>
+    <ellipse cx="52" cy="130" rx="18" ry="10" fill="rgba(200,240,255,0.45)" transform="rotate(-20,52,130)"/>
+    <ellipse cx="148" cy="130" rx="18" ry="10" fill="rgba(200,240,255,0.45)" transform="rotate(20,148,130)"/>
+    <path d="M92,165 Q96,178 100,180 Q104,178 108,165" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.8"/>
+  </svg>`,
+
+  FLY: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="120" rx="28" ry="40" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="75" r="22" fill="white" opacity="0.9"/>
+    <circle cx="90" cy="70" r="7" fill="rgba(150,220,150,0.5)" stroke="white" stroke-width="2"/>
+    <circle cx="110" cy="70" r="7" fill="rgba(150,220,150,0.5)" stroke="white" stroke-width="2"/>
+    <circle cx="90" cy="70" r="4" fill="#333"/>
+    <circle cx="110" cy="70" r="4" fill="#333"/>
+    <line x1="95" y1="55" x2="88" y2="42" stroke="white" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
+    <line x1="105" y1="55" x2="112" y2="42" stroke="white" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
+    <circle cx="88" cy="40" r="4" fill="white" opacity="0.8"/>
+    <circle cx="112" cy="40" r="4" fill="white" opacity="0.8"/>
+    <ellipse cx="48" cy="105" rx="30" ry="14" fill="rgba(200,240,255,0.6)" transform="rotate(-15,48,105)"/>
+    <ellipse cx="152" cy="105" rx="30" ry="14" fill="rgba(200,240,255,0.6)" transform="rotate(15,152,105)"/>
+    <ellipse cx="42" cy="125" rx="24" ry="10" fill="rgba(200,240,255,0.45)" transform="rotate(-10,42,125)"/>
+    <ellipse cx="158" cy="125" rx="24" ry="10" fill="rgba(200,240,255,0.45)" transform="rotate(10,158,125)"/>
+    <line x1="88" y1="155" x2="80" y2="172" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.8"/>
+    <line x1="100" y1="158" x2="100" y2="176" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.8"/>
+    <line x1="112" y1="155" x2="120" y2="172" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.8"/>
+  </svg>`,
+
+  RAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="95" cy="145" rx="55" ry="40" fill="white" opacity="0.9"/>
+    <circle cx="130" cy="90" r="35" fill="white" opacity="0.9"/>
+    <ellipse cx="110" cy="60" rx="14" ry="22" fill="white" opacity="0.9" transform="rotate(-10,110,60)"/>
+    <ellipse cx="148" cy="58" rx="14" ry="22" fill="white" opacity="0.9" transform="rotate(10,148,58)"/>
+    <ellipse cx="110" cy="60" rx="8" ry="15" fill="rgba(255,180,180,0.5)" transform="rotate(-10,110,60)"/>
+    <ellipse cx="148" cy="58" rx="8" ry="15" fill="rgba(255,180,180,0.5)" transform="rotate(10,148,58)"/>
+    <ellipse cx="148" cy="100" rx="18" ry="12" fill="rgba(255,220,220,0.5)"/>
+    <circle cx="120" cy="86" r="6" fill="#333"/>
+    <circle cx="142" cy="84" r="6" fill="#333"/>
+    <circle cx="122" cy="84" r="2" fill="white"/>
+    <circle cx="144" cy="82" r="2" fill="white"/>
+    <ellipse cx="148" cy="96" rx="7" ry="5" fill="#333"/>
+    <circle cx="146" cy="94" r="2" fill="white"/>
+    <line x1="132" y1="102" x2="158" y2="100" stroke="rgba(255,255,255,0.7)" stroke-width="1.5"/>
+    <line x1="132" y1="106" x2="160" y2="106" stroke="rgba(255,255,255,0.7)" stroke-width="1.5"/>
+    <path d="M42,155 Q20,130 28,105 Q40,118 48,148 Z" fill="white" opacity="0.85"/>
+    <rect x="78" y="172" width="14" height="20" rx="7" fill="white" opacity="0.9"/>
+    <rect x="104" y="172" width="14" height="20" rx="7" fill="white" opacity="0.9"/>
+  </svg>`,
+
+  JAR: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="58" y="78" width="84" height="100" rx="10" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="78" rx="42" ry="12" fill="white" opacity="0.9"/>
+    <rect x="65" y="58" width="70" height="26" rx="7" fill="white" opacity="0.85"/>
+    <rect x="68" y="46" width="64" height="18" rx="7" fill="white" opacity="0.75"/>
+    <rect x="65" y="108" width="70" height="42" rx="0" fill="rgba(100,200,255,0.25)"/>
+    <ellipse cx="100" cy="108" rx="42" ry="10" fill="rgba(100,200,255,0.3)"/>
+    <ellipse cx="78" cy="92" rx="8" ry="14" fill="rgba(255,255,255,0.35)" transform="rotate(-20,78,92)"/>
+    <line x1="70" y1="125" x2="130" y2="125" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+  </svg>`,
+
+  OAK: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="88" y="110" width="24" height="80" rx="8" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="82" r="52" fill="white" opacity="0.85"/>
+    <circle cx="65" cy="98" r="38" fill="white" opacity="0.8"/>
+    <circle cx="135" cy="98" r="38" fill="white" opacity="0.8"/>
+    <circle cx="100" cy="52" r="30" fill="white" opacity="0.8"/>
+    <path d="M88,110 Q72,95 75,75" stroke="rgba(0,0,0,0.07)" stroke-width="3" fill="none"/>
+    <path d="M112,110 Q128,95 125,75" stroke="rgba(0,0,0,0.07)" stroke-width="3" fill="none"/>
+    <ellipse cx="100" cy="188" rx="35" ry="8" fill="rgba(255,255,255,0.4)"/>
+  </svg>`,
+
+  SKY: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="200" height="200" rx="0" fill="rgba(100,180,255,0.15)"/>
+    <circle cx="100" cy="70" r="38" fill="white" opacity="0.9"/>
+    <g stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7">
+      <line x1="100" y1="18" x2="100" y2="8"/>
+      <line x1="100" y1="132" x2="100" y2="142"/>
+      <line x1="48" y1="70" x2="38" y2="70"/>
+      <line x1="152" y1="70" x2="162" y2="70"/>
+      <line x1="65" y1="35" x2="58" y2="28"/>
+      <line x1="135" y1="35" x2="142" y2="28"/>
+    </g>
+    <circle cx="38" cy="148" r="18" fill="white" opacity="0.8"/>
+    <circle cx="58" cy="140" r="22" fill="white" opacity="0.85"/>
+    <circle cx="82" cy="136" r="20" fill="white" opacity="0.9"/>
+    <rect x="22" y="148" width="76" height="18" rx="0" fill="white" opacity="0.85"/>
+    <circle cx="138" cy="158" r="14" fill="white" opacity="0.7"/>
+    <circle cx="155" cy="152" r="18" fill="white" opacity="0.75"/>
+    <circle cx="174" cy="155" r="14" fill="white" opacity="0.7"/>
+    <rect x="126" y="158" width="62" height="15" rx="0" fill="white" opacity="0.7"/>
+  </svg>`,
+
+  CRY: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="90" r="55" fill="white" opacity="0.9"/>
+    <circle cx="80" cy="80" r="10" fill="#333"/>
+    <circle cx="120" cy="80" r="10" fill="#333"/>
+    <circle cx="83" cy="77" r="3" fill="white"/>
+    <circle cx="123" cy="77" r="3" fill="white"/>
+    <path d="M80,112 Q100,104 120,112" stroke="#ccc" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M75,108 Q100,98 125,108" stroke="rgba(0,0,0,0.06)" stroke-width="2" fill="none"/>
+    <path d="M80,90 Q74,108 76,122" stroke="rgba(150,200,255,0.8)" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <ellipse cx="75" cy="124" rx="6" ry="9" fill="rgba(150,200,255,0.7)"/>
+    <path d="M120,90 Q126,108 124,122" stroke="rgba(150,200,255,0.8)" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <ellipse cx="125" cy="124" rx="6" ry="9" fill="rgba(150,200,255,0.7)"/>
+    <ellipse cx="78" cy="136" rx="5" ry="7" fill="rgba(150,200,255,0.5)"/>
+    <ellipse cx="122" cy="136" rx="5" ry="7" fill="rgba(150,200,255,0.5)"/>
+    <path d="M88,148 Q92,157 88,165" stroke="rgba(150,200,255,0.6)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M112,148 Q108,157 112,165" stroke="rgba(150,200,255,0.6)" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </svg>`,
+
+  HIT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="88" y="80" width="16" height="100" rx="8" fill="white" opacity="0.9"/>
+    <ellipse cx="96" cy="65" rx="28" ry="20" fill="white" opacity="0.9"/>
+    <rect x="68" y="56" width="56" height="20" rx="8" fill="white" opacity="0.85"/>
+    <circle cx="40" cy="80" r="24" fill="white" opacity="0.9"/>
+    <line x1="55" y1="68" x2="76" y2="80" stroke="rgba(0,0,0,0.1)" stroke-width="3"/>
+    <path d="M32,68 Q38,58 48,62" stroke="rgba(0,0,0,0.1)" stroke-width="2" fill="none"/>
+    <path d="M30,80 Q28,90 36,92" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+    <path d="M48,90 Q40,100 42,108" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+    <line x1="22" y1="60" x2="15" y2="52" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <line x1="18" y1="72" x2="8" y2="70" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <line x1="22" y1="90" x2="12" y2="96" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+  </svg>`,
+
+  WIN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="100,25 112,72 162,72 122,100 136,147 100,120 64,147 78,100 38,72 88,72" fill="white" opacity="0.9"/>
+    <polygon points="100,45 108,68 134,68 114,84 122,108 100,94 78,108 86,84 66,68 92,68" fill="rgba(255,220,50,0.35)"/>
+    <circle cx="142" cy="148" r="22" fill="white" opacity="0.8"/>
+    <text x="142" y="154" text-anchor="middle" font-size="18" fill="rgba(255,180,0,0.7)" font-family="sans-serif" font-weight="bold">1</text>
+    <circle cx="170" cy="162" r="16" fill="white" opacity="0.7"/>
+    <text x="170" y="167" text-anchor="middle" font-size="14" fill="rgba(180,180,180,0.7)" font-family="sans-serif" font-weight="bold">2</text>
+    <circle cx="118" cy="162" r="16" fill="white" opacity="0.7"/>
+    <text x="118" y="167" text-anchor="middle" font-size="14" fill="rgba(180,130,50,0.7)" font-family="sans-serif" font-weight="bold">3</text>
+  </svg>`,
+
+  SIT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="48" r="24" fill="white" opacity="0.9"/>
+    <rect x="78" y="72" width="44" height="55" rx="10" fill="white" opacity="0.9"/>
+    <rect x="78" y="122" width="44" height="14" rx="6" fill="white" opacity="0.9"/>
+    <rect x="78" y="132" width="44" height="40" rx="8" fill="white" opacity="0.75" transform="rotate(85,100,152)"/>
+    <rect x="100" y="130" width="14" height="52" rx="7" fill="white" opacity="0.9" transform="rotate(10,107,156)"/>
+    <rect x="86" y="130" width="14" height="52" rx="7" fill="white" opacity="0.9" transform="rotate(-10,93,156)"/>
+    <rect x="40" y="74" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <rect x="130" y="74" width="30" height="12" rx="6" fill="white" opacity="0.9"/>
+    <rect x="30" y="168" width="140" height="12" rx="6" fill="white" opacity="0.7"/>
+    <circle cx="91" cy="44" r="4" fill="#333"/>
+    <circle cx="109" cy="44" r="4" fill="#333"/>
+    <path d="M90,58 Q100,64 110,58" stroke="#bbb" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  CUT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="95" y="30" width="10" height="140" rx="5" fill="white" opacity="0.9"/>
+    <polygon points="95,30 105,30 118,18 100,22 82,18" fill="white" opacity="0.85"/>
+    <rect x="85" y="155" width="30" height="18" rx="6" fill="white" opacity="0.8"/>
+    <line x1="30" y1="100" x2="170" y2="100" stroke="white" stroke-width="3" stroke-dasharray="8,5" opacity="0.6"/>
+    <line x1="20" y1="88" x2="178" y2="88" stroke="rgba(255,255,255,0.3)" stroke-width="1.5"/>
+    <line x1="20" y1="112" x2="178" y2="112" stroke="rgba(255,255,255,0.3)" stroke-width="1.5"/>
+  </svg>`,
+
+  WIG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="110" r="30" fill="white" opacity="0.8"/>
+    <path d="M38,60 Q38,160 100,168 Q162,160 162,60 Q148,30 100,25 Q52,30 38,60 Z" fill="white" opacity="0.9"/>
+    <path d="M38,60 Q30,90 35,130" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M162,60 Q170,90 165,130" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M55,35 Q45,65 42,95" stroke="white" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <path d="M145,35 Q155,65 158,95" stroke="white" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <ellipse cx="100" cy="25" rx="48" ry="10" fill="white" opacity="0.7"/>
+    <circle cx="88" cy="108" r="5" fill="#333"/>
+    <circle cx="112" cy="108" r="5" fill="#333"/>
+    <path d="M88,122 Q100,130 112,122" stroke="#bbb" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  JOG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="118" cy="45" r="22" fill="white" opacity="0.9"/>
+    <line x1="118" y1="67" x2="108" y2="108" stroke="white" stroke-width="8" stroke-linecap="round" opacity="0.9"/>
+    <line x1="112" y1="80" x2="85" y2="70" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="114" y1="82" x2="135" y2="92" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="108" y1="108" x2="85" y2="140" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="108" y1="108" x2="128" y2="142" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="85" y1="140" x2="65" y2="145" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="128" y1="142" x2="148" y2="148" stroke="white" stroke-width="7" stroke-linecap="round" opacity="0.9"/>
+    <line x1="30" y1="82" x2="68" y2="82" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+    <line x1="36" y1="97" x2="70" y2="97" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+    <line x1="42" y1="112" x2="72" y2="112" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+  </svg>`,
+
+  TAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="82" y="30" width="36" height="100" rx="12" fill="white" opacity="0.9"/>
+    <rect x="68" y="18" width="64" height="22" rx="10" fill="white" opacity="0.85"/>
+    <ellipse cx="100" cy="148" rx="26" ry="16" fill="white" opacity="0.75"/>
+    <path d="M68,95 Q48,95 48,115 Q48,135 68,138" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M42,95 Q58,85 68,95" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <path d="M100,148 Q100,165 100,178" stroke="white" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.7"/>
+    <circle cx="100" cy="185" r="8" fill="white" opacity="0.6"/>
+    <path d="M85,185 Q100,192 115,185" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.5"/>
+  </svg>`,
+
+  NAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="20" y="108" width="160" height="65" rx="8" fill="white" opacity="0.9"/>
+    <rect x="20" y="70" width="28" height="108" rx="8" fill="white" opacity="0.9"/>
+    <rect x="152" y="88" width="28" height="90" rx="8" fill="white" opacity="0.9"/>
+    <rect x="48" y="100" width="104" height="24" rx="6" fill="rgba(255,255,255,0.6)"/>
+    <rect x="48" y="90" width="42" height="24" rx="10" fill="white" opacity="0.85"/>
+    <rect x="48" y="120" width="104" height="48" rx="6" fill="rgba(255,255,255,0.5)"/>
+    <path d="M48,132 Q100,140 152,132" stroke="rgba(255,255,255,0.6)" stroke-width="3" fill="none"/>
+    <text x="82" y="75" font-size="28" fill="white" opacity="0.5" font-family="sans-serif">z</text>
+    <text x="105" y="58" font-size="22" fill="white" opacity="0.4" font-family="sans-serif">z</text>
+    <text x="124" y="44" font-size="16" fill="white" opacity="0.3" font-family="sans-serif">z</text>
+  </svg>`,
+
+  ROW: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M20,148 Q100,128 180,148 Q180,168 100,168 Q20,168 20,148 Z" fill="white" opacity="0.9"/>
+    <path d="M30,150 Q100,138 170,150" stroke="rgba(0,0,0,0.08)" stroke-width="2" fill="none"/>
+    <rect x="90" y="80" width="20" height="72" rx="6" fill="white" opacity="0.85"/>
+    <path d="M50,110 L90,130" stroke="white" stroke-width="10" stroke-linecap="round" opacity="0.9"/>
+    <path d="M30,102 L50,110 L55,90" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+    <path d="M150,110 L110,130" stroke="white" stroke-width="10" stroke-linecap="round" opacity="0.9"/>
+    <path d="M170,102 L150,110 L145,90" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+    <path d="M10,148 Q100,132 190,148" stroke="rgba(100,180,255,0.4)" stroke-width="5" fill="none"/>
+    <path d="M10,158 Q100,142 190,158" stroke="rgba(100,180,255,0.3)" stroke-width="4" fill="none"/>
+    <path d="M10,168 Q100,152 190,168" stroke="rgba(100,180,255,0.25)" stroke-width="3" fill="none"/>
+    <circle cx="100" cy="68" r="15" fill="white" opacity="0.8"/>
+  </svg>`,
+
+  DIP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M35,88 Q35,170 100,178 Q165,170 165,88 Z" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="88" rx="65" ry="18" fill="white" opacity="0.85"/>
+    <ellipse cx="100" cy="88" rx="55" ry="14" fill="rgba(255,160,50,0.3)"/>
+    <rect x="88" y="22" width="10" height="70" rx="5" fill="white" opacity="0.9"/>
+    <ellipse cx="93" cy="18" rx="12" ry="8" fill="white" opacity="0.85"/>
+    <path d="M88,80 Q90,110 92,130" stroke="rgba(255,160,50,0.6)" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <ellipse cx="91" cy="132" rx="7" ry="10" fill="rgba(255,160,50,0.55)"/>
+  </svg>`,
+
+  ZIP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="82" y="22" width="36" height="156" rx="6" fill="white" opacity="0.9"/>
+    <rect x="78" y="22" width="44" height="14" rx="6" fill="white" opacity="0.85"/>
+    <rect x="78" y="164" width="44" height="14" rx="6" fill="white" opacity="0.85"/>
+    <rect x="88" y="36" width="10" height="128" rx="4" fill="rgba(0,0,0,0.08)"/>
+    <rect x="102" y="36" width="10" height="128" rx="4" fill="rgba(0,0,0,0.08)"/>
+    <rect x="85" y="88" width="30" height="24" rx="5" fill="white" opacity="0.9"/>
+    <rect x="93" y="82" width="14" height="12" rx="3" fill="white" opacity="0.8"/>
+    <line x1="30" y1="80" x2="78" y2="80" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="30" y1="95" x2="78" y2="95" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="122" y1="80" x2="170" y2="80" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="122" y1="95" x2="170" y2="95" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+  </svg>`,
+
+  HEM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M55,45 L55,165 Q100,178 145,165 L145,45 L120,68 L100,50 L80,68 Z" fill="white" opacity="0.9"/>
+    <line x1="55" y1="45" x2="145" y2="45" stroke="rgba(0,0,0,0.1)" stroke-width="2"/>
+    <line x1="55" y1="155" x2="145" y2="155" stroke="rgba(0,0,0,0.12)" stroke-width="3"/>
+    <line x1="42" y1="155" x2="158" y2="155" stroke="white" stroke-width="5" opacity="0.8" stroke-linecap="round"/>
+    <line x1="42" y1="163" x2="158" y2="163" stroke="white" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+    <path d="M55,80 L38,75 L38,90 L55,90" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+    <path d="M145,80 L162,75 L162,90 L145,90" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+  </svg>`,
+
+  FIN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="145" rx="72" ry="35" fill="white" opacity="0.9"/>
+    <path d="M60,145 Q65,80 100,38 Q135,80 140,145 Z" fill="white" opacity="0.85"/>
+    <path d="M100,145 L100,38" stroke="rgba(0,0,0,0.07)" stroke-width="2"/>
+    <path d="M68,130 Q100,115 132,130" stroke="rgba(0,0,0,0.07)" stroke-width="2" fill="none"/>
+    <ellipse cx="140" cy="125" rx="28" ry="14" fill="white" opacity="0.8" transform="rotate(30,140,125)"/>
+    <ellipse cx="60" cy="125" rx="28" ry="14" fill="white" opacity="0.8" transform="rotate(-30,60,125)"/>
+    <path d="M15,155 Q100,140 185,155" stroke="rgba(100,180,255,0.4)" stroke-width="5" fill="none"/>
+    <path d="M10,165 Q100,150 190,165" stroke="rgba(100,180,255,0.3)" stroke-width="4" fill="none"/>
+  </svg>`,
+
+  WEB: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <line x1="100" y1="20" x2="100" y2="180" stroke="white" stroke-width="2" opacity="0.7"/>
+    <line x1="20" y1="100" x2="180" y2="100" stroke="white" stroke-width="2" opacity="0.7"/>
+    <line x1="34" y1="34" x2="166" y2="166" stroke="white" stroke-width="2" opacity="0.7"/>
+    <line x1="166" y1="34" x2="34" y2="166" stroke="white" stroke-width="2" opacity="0.7"/>
+    <circle cx="100" cy="100" r="20" stroke="white" stroke-width="2" fill="none" opacity="0.8"/>
+    <circle cx="100" cy="100" r="42" stroke="white" stroke-width="2" fill="none" opacity="0.7"/>
+    <circle cx="100" cy="100" r="65" stroke="white" stroke-width="2" fill="none" opacity="0.6"/>
+    <circle cx="100" cy="100" r="85" stroke="white" stroke-width="2" fill="none" opacity="0.5"/>
+    <circle cx="138" cy="62" r="10" fill="white" opacity="0.9"/>
+    <circle cx="140" cy="60" r="4" fill="#333"/>
+    <circle cx="141" cy="59" r="1.5" fill="white"/>
+    <line x1="138" y1="70" x2="138" y2="88" stroke="white" stroke-width="2" opacity="0.7"/>
+  </svg>`,
+
+  GEM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="100,30 148,70 148,130 100,170 52,130 52,70" fill="white" opacity="0.9"/>
+    <polygon points="100,30 148,70 100,100 52,70" fill="rgba(150,220,255,0.4)"/>
+    <polygon points="100,170 148,130 100,100" fill="rgba(100,180,255,0.25)"/>
+    <polygon points="100,170 52,130 100,100" fill="rgba(150,210,255,0.3)"/>
+    <line x1="52" y1="70" x2="148" y2="70" stroke="white" stroke-width="2" opacity="0.5"/>
+    <line x1="100" y1="30" x2="100" y2="100" stroke="white" stroke-width="1.5" opacity="0.4"/>
+    <line x1="148" y1="70" x2="100" y2="100" stroke="white" stroke-width="1.5" opacity="0.4"/>
+    <line x1="52" y1="70" x2="100" y2="100" stroke="white" stroke-width="1.5" opacity="0.4"/>
+    <ellipse cx="85" cy="58" rx="14" ry="8" fill="rgba(255,255,255,0.4)" transform="rotate(-30,85,58)"/>
+  </svg>`,
+
+  POD: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M38,110 Q38,60 100,52 Q162,60 162,110 Q162,158 100,165 Q38,158 38,110 Z" fill="white" opacity="0.9"/>
+    <circle cx="72" cy="110" r="16" fill="rgba(100,200,80,0.4)" stroke="white" stroke-width="2"/>
+    <circle cx="100" cy="108" r="16" fill="rgba(100,200,80,0.4)" stroke="white" stroke-width="2"/>
+    <circle cx="128" cy="110" r="16" fill="rgba(100,200,80,0.4)" stroke="white" stroke-width="2"/>
+    <path d="M100,52 Q106,35 104,22" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M104,30 Q118,22 125,28" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M38,110 Q30,115 22,108" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <path d="M162,110 Q170,115 178,108" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.6"/>
+  </svg>`,
+
+  TUB: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M28,100 L28,162 Q100,178 172,162 L172,100 Z" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="100" rx="72" ry="18" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="100" rx="62" ry="14" fill="rgba(150,220,255,0.35)"/>
+    <path d="M34,115 Q100,130 166,115" stroke="rgba(150,220,255,0.5)" stroke-width="4" fill="none"/>
+    <path d="M32,132 Q100,147 168,132" stroke="rgba(150,220,255,0.4)" stroke-width="3" fill="none"/>
+    <rect x="20" y="95" width="20" height="48" rx="6" fill="white" opacity="0.85"/>
+    <rect x="160" y="95" width="20" height="48" rx="6" fill="white" opacity="0.85"/>
+    <rect x="72" y="168" width="14" height="18" rx="5" fill="white" opacity="0.8"/>
+    <rect x="114" y="168" width="14" height="18" rx="5" fill="white" opacity="0.8"/>
+    <circle cx="78" cy="88" r="5" fill="rgba(255,100,100,0.6)"/>
+    <circle cx="122" cy="88" r="5" fill="rgba(100,150,255,0.6)"/>
+    <path d="M65,75 Q62,63 65,52" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+    <path d="M82,72 Q79,60 82,49" stroke="white" stroke-width="3" fill="none" opacity="0.5" stroke-linecap="round"/>
+  </svg>`,
+
+  KID: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="52" r="28" fill="white" opacity="0.9"/>
+    <rect x="76" y="80" width="48" height="58" rx="10" fill="white" opacity="0.9"/>
+    <rect x="44" y="82" width="32" height="11" rx="5.5" fill="white" opacity="0.9"/>
+    <rect x="124" y="82" width="32" height="11" rx="5.5" fill="white" opacity="0.9"/>
+    <rect x="78" y="134" width="18" height="52" rx="9" fill="white" opacity="0.9"/>
+    <rect x="104" y="134" width="18" height="52" rx="9" fill="white" opacity="0.9"/>
+    <circle cx="90" cy="47" r="5" fill="#333"/>
+    <circle cx="110" cy="47" r="5" fill="#333"/>
+    <circle cx="92" cy="45" r="2" fill="white"/>
+    <circle cx="112" cy="45" r="2" fill="white"/>
+    <path d="M88,63 Q100,72 112,63" stroke="#bbb" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="100" cy="28" rx="28" ry="8" fill="white" opacity="0.6"/>
+    <rect x="82" y="18" width="36" height="14" rx="7" fill="white" opacity="0.75"/>
+    <polygon points="90,18 110,18 104,8 96,8" fill="white" opacity="0.7"/>
+  </svg>`,
+
+  MOP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="96" y="28" width="12" height="120" rx="6" fill="white" opacity="0.9"/>
+    <rect x="82" y="20" width="36" height="14" rx="5" fill="white" opacity="0.8"/>
+    <ellipse cx="102" cy="155" rx="42" ry="22" fill="white" opacity="0.9"/>
+    <path d="M62,155 Q68,172 65,185" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M75,158 Q78,176 74,188" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M90,160 Q92,178 88,190" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M104,160 Q106,178 103,190" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M118,158 Q122,176 120,188" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <path d="M132,155 Q138,172 136,185" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.7"/>
+    <ellipse cx="102" cy="155" rx="42" ry="10" fill="rgba(150,220,255,0.3)"/>
+  </svg>`,
+
+  CUB: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="148" rx="52" ry="42" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="88" r="40" fill="white" opacity="0.9"/>
+    <circle cx="74" cy="58" rx="18" r="18" fill="white" opacity="0.9"/>
+    <circle cx="126" cy="58" r="18" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="100" rx="22" ry="14" fill="rgba(210,180,160,0.4)"/>
+    <circle cx="93" cy="94" r="4" fill="rgba(0,0,0,0.2)"/>
+    <circle cx="107" cy="94" r="4" fill="rgba(0,0,0,0.2)"/>
+    <circle cx="84" cy="82" r="7" fill="#333"/>
+    <circle cx="116" cy="82" r="7" fill="#333"/>
+    <circle cx="86" cy="80" r="2.5" fill="white"/>
+    <circle cx="118" cy="80" r="2.5" fill="white"/>
+    <path d="M86,106 Q100,114 114,106" stroke="#bbb" stroke-width="2" fill="none"/>
+    <rect x="74" y="172" width="16" height="20" rx="8" fill="white" opacity="0.9"/>
+    <rect x="110" y="172" width="16" height="20" rx="8" fill="white" opacity="0.9"/>
+  </svg>`,
+
+  GAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="22" y="88" width="60" height="24" rx="12" fill="white" opacity="0.9"/>
+    <rect x="118" y="88" width="60" height="24" rx="12" fill="white" opacity="0.9"/>
+    <path d="M82,88 Q100,68 118,88" stroke="white" stroke-width="3" stroke-dasharray="5,4" fill="none" opacity="0.6"/>
+    <path d="M82,112 Q100,132 118,112" stroke="white" stroke-width="3" stroke-dasharray="5,4" fill="none" opacity="0.6"/>
+    <line x1="100" y1="20" x2="100" y2="80" stroke="white" stroke-width="3" stroke-dasharray="6,5" opacity="0.5"/>
+    <line x1="100" y1="120" x2="100" y2="180" stroke="white" stroke-width="3" stroke-dasharray="6,5" opacity="0.5"/>
+    <path d="M75,88 L75,60 L125,60 L125,88" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+    <line x1="75" y1="60" x2="125" y2="60" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+  </svg>`,
+
+  LAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="48" r="24" fill="white" opacity="0.9"/>
+    <rect x="76" y="72" width="48" height="55" rx="10" fill="white" opacity="0.9"/>
+    <rect x="40" y="76" width="36" height="11" rx="5.5" fill="white" opacity="0.9"/>
+    <rect x="124" y="76" width="36" height="11" rx="5.5" fill="white" opacity="0.9"/>
+    <rect x="62" y="124" width="76" height="16" rx="6" fill="white" opacity="0.9"/>
+    <rect x="62" y="136" width="35" height="48" rx="10" fill="white" opacity="0.9" transform="rotate(5,79,160)"/>
+    <rect x="103" y="136" width="35" height="48" rx="10" fill="white" opacity="0.9" transform="rotate(-5,120,160)"/>
+    <rect x="55" y="120" width="90" height="20" rx="8" fill="rgba(255,255,255,0.55)"/>
+    <rect x="42" y="118" width="116" height="8" rx="4" fill="rgba(255,255,255,0.4)"/>
+    <circle cx="91" cy="44" r="4" fill="#333"/>
+    <circle cx="109" cy="44" r="4" fill="#333"/>
+    <path d="M90,58 Q100,65 110,58" stroke="#bbb" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  RUG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="25" y="50" width="150" height="100" rx="10" fill="white" opacity="0.9"/>
+    <rect x="32" y="57" width="136" height="86" rx="7" fill="rgba(255,200,100,0.25)"/>
+    <rect x="40" y="65" width="120" height="70" rx="5" fill="rgba(0,0,0,0.06)"/>
+    <line x1="25" y1="70" x2="175" y2="70" stroke="rgba(255,255,255,0.5)" stroke-width="3"/>
+    <line x1="25" y1="130" x2="175" y2="130" stroke="rgba(255,255,255,0.5)" stroke-width="3"/>
+    <line x1="60" y1="50" x2="60" y2="150" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <line x1="100" y1="50" x2="100" y2="150" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <line x1="140" y1="50" x2="140" y2="150" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <rect x="70" y="78" width="60" height="44" rx="8" fill="rgba(255,255,255,0.2)"/>
+    <line x1="25" y1="50" x2="25" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="55" y1="50" x2="55" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="85" y1="50" x2="85" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="115" y1="50" x2="115" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="145" y1="50" x2="145" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="175" y1="50" x2="175" y2="42" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="25" y1="150" x2="25" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="55" y1="150" x2="55" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="85" y1="150" x2="85" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="115" y1="150" x2="115" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="145" y1="150" x2="145" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+    <line x1="175" y1="150" x2="175" y2="158" stroke="white" stroke-width="3" opacity="0.6"/>
+  </svg>`,
+
+  PEA: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M35,108 Q35,60 100,52 Q165,60 165,108 Q162,148 100,155 Q38,148 35,108 Z" fill="white" opacity="0.9"/>
+    <circle cx="66" cy="108" r="18" fill="rgba(100,200,80,0.45)" stroke="white" stroke-width="2"/>
+    <circle cx="100" cy="106" r="18" fill="rgba(100,200,80,0.45)" stroke="white" stroke-width="2"/>
+    <circle cx="134" cy="108" r="18" fill="rgba(100,200,80,0.45)" stroke="white" stroke-width="2"/>
+    <path d="M100,52 Q105,34 103,20" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <path d="M103,28 Q116,18 124,24" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.7"/>
+  </svg>`,
+
+  TIP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="100,22 145,165 100,148 55,165" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="168" rx="45" ry="14" fill="white" opacity="0.8"/>
+    <ellipse cx="100" cy="40" rx="12" ry="8" fill="rgba(255,255,255,0.5)"/>
+    <line x1="80" y1="100" x2="120" y2="100" stroke="rgba(0,0,0,0.07)" stroke-width="2"/>
+    <line x1="72" y1="125" x2="128" y2="125" stroke="rgba(0,0,0,0.07)" stroke-width="2"/>
+  </svg>`,
+
+  DAM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="30" y="65" width="140" height="120" rx="6" fill="white" opacity="0.9"/>
+    <rect x="20" y="58" width="160" height="18" rx="5" fill="white" opacity="0.85"/>
+    <rect x="55" y="95" width="22" height="60" rx="4" fill="rgba(150,220,255,0.4)"/>
+    <rect x="89" y="85" width="22" height="70" rx="4" fill="rgba(150,220,255,0.5)"/>
+    <rect x="123" y="100" width="22" height="55" rx="4" fill="rgba(150,220,255,0.35)"/>
+    <path d="M10,58 Q100,40 190,58" stroke="white" stroke-width="4" fill="none" opacity="0.5"/>
+    <path d="M10,185 Q50,178 100,185 Q150,192 190,185" stroke="rgba(100,180,255,0.5)" stroke-width="5" fill="none"/>
+    <path d="M10,192 Q50,185 100,192 Q150,198 190,192" stroke="rgba(100,180,255,0.3)" stroke-width="4" fill="none"/>
+  </svg>`,
+
+
+  KEY: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="80" cy="90" r="45" stroke="white" stroke-width="10" fill="none" opacity="0.9"/>
+    <circle cx="80" cy="90" r="26" stroke="white" stroke-width="7" fill="none" opacity="0.7"/>
+    <rect x="118" y="86" width="62" height="14" rx="7" fill="white" opacity="0.9"/>
+    <rect x="155" y="100" width="14" height="22" rx="5" fill="white" opacity="0.85"/>
+    <rect x="138" y="100" width="14" height="16" rx="5" fill="white" opacity="0.85"/>
+  </svg>`,
+
+  VAN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="15" y="82" width="170" height="80" rx="12" fill="white" opacity="0.9"/>
+    <path d="M15,82 Q15,50 50,48 L130,48 Q165,48 185,82 Z" fill="white" opacity="0.9"/>
+    <rect x="32" y="60" width="52" height="35" rx="5" fill="rgba(150,220,255,0.45)" stroke="rgba(0,0,0,0.06)" stroke-width="1"/>
+    <rect x="96" y="60" width="52" height="35" rx="5" fill="rgba(150,220,255,0.45)" stroke="rgba(0,0,0,0.06)" stroke-width="1"/>
+    <rect x="155" y="95" width="24" height="42" rx="5" fill="rgba(150,220,255,0.3)" stroke="rgba(0,0,0,0.06)" stroke-width="1"/>
+    <circle cx="52" cy="165" r="18" fill="white" opacity="0.9"/>
+    <circle cx="52" cy="165" r="9" fill="rgba(0,0,0,0.12)"/>
+    <circle cx="148" cy="165" r="18" fill="white" opacity="0.9"/>
+    <circle cx="148" cy="165" r="9" fill="rgba(0,0,0,0.12)"/>
+    <rect x="18" y="122" width="16" height="10" rx="3" fill="#ffe066" opacity="0.8"/>
+    <rect x="166" y="122" width="16" height="10" rx="3" fill="rgba(255,100,100,0.7)"/>
+  </svg>`,
+
+  GUN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="25" y="88" width="120" height="24" rx="10" fill="white" opacity="0.9"/>
+    <path d="M100,88 L100,65 L145,65 L145,88 Z" fill="white" opacity="0.85"/>
+    <rect x="140" y="75" width="35" height="12" rx="6" fill="white" opacity="0.85"/>
+    <rect x="78" y="112" width="38" height="48" rx="10" fill="white" opacity="0.9"/>
+    <rect x="86" y="112" width="22" height="15" rx="5" fill="rgba(0,0,0,0.07)"/>
+    <text x="100" y="150" text-anchor="middle" font-size="11" fill="rgba(255,255,255,0.6)" font-family="sans-serif">TOY</text>
+    <path d="M15,95 Q8,100 15,105" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.6"/>
+    <circle cx="105" cy="78" r="4" fill="rgba(0,0,0,0.1)"/>
+  </svg>`,
+
+  RAG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M40,55 Q42,48 55,52 L165,88 Q172,92 170,100 L168,108 Q166,115 158,112 L48,76 Q40,72 40,64 Z" fill="white" opacity="0.9"/>
+    <path d="M50,76 Q52,88 48,108 Q60,115 75,108 Q72,92 78,76 Z" fill="white" opacity="0.85"/>
+    <path d="M78,76 Q80,88 76,108 Q88,115 103,108 Q100,92 106,76 Z" fill="white" opacity="0.8"/>
+    <path d="M106,82 Q107,96 103,118 Q115,124 128,118 Q125,100 130,82 Z" fill="white" opacity="0.75"/>
+    <path d="M50,108 Q48,130 55,145 Q62,150 68,145 Q65,128 68,108 Z" fill="white" opacity="0.7"/>
+    <path d="M75,108 Q73,130 80,145 Q87,150 93,145 Q90,128 93,108 Z" fill="white" opacity="0.65"/>
+  </svg>`,
+
+  MAT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="22" y="70" width="156" height="60" rx="12" fill="white" opacity="0.9"/>
+    <rect x="30" y="78" width="140" height="44" rx="8" fill="rgba(0,0,0,0.06)"/>
+    <line x1="22" y1="90" x2="178" y2="90" stroke="rgba(255,255,255,0.5)" stroke-width="3"/>
+    <line x1="22" y1="110" x2="178" y2="110" stroke="rgba(255,255,255,0.5)" stroke-width="3"/>
+    <line x1="55" y1="70" x2="55" y2="130" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <line x1="100" y1="70" x2="100" y2="130" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <line x1="145" y1="70" x2="145" y2="130" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+    <ellipse cx="100" cy="100" rx="35" ry="16" fill="rgba(255,255,255,0.15)"/>
+    <line x1="22" y1="70" x2="22" y2="58" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="178" y1="70" x2="178" y2="58" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="22" y1="130" x2="22" y2="142" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <line x1="178" y1="130" x2="178" y2="142" stroke="white" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+  </svg>`,
+
+  CAP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="118" rx="72" ry="16" fill="white" opacity="0.9"/>
+    <path d="M28,118 Q28,65 100,55 Q172,65 172,118 Z" fill="white" opacity="0.9"/>
+    <rect x="28" y="110" width="144" height="14" rx="5" fill="rgba(0,0,0,0.08)"/>
+    <circle cx="100" cy="55" r="10" fill="white" opacity="0.8"/>
+    <ellipse cx="100" cy="55" rx="10" ry="5" fill="rgba(0,0,0,0.1)"/>
+    <path d="M50,90 Q100,80 150,90" stroke="rgba(0,0,0,0.07)" stroke-width="2" fill="none"/>
+  </svg>`,
+
+  BAG: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="38" y="85" width="124" height="100" rx="14" fill="white" opacity="0.9"/>
+    <path d="M72,85 Q72,52 100,48 Q128,52 128,85" stroke="white" stroke-width="10" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <rect x="34" y="100" width="132" height="14" rx="5" fill="rgba(0,0,0,0.07)"/>
+    <rect x="75" y="130" width="50" height="32" rx="8" fill="rgba(0,0,0,0.06)"/>
+    <circle cx="100" cy="146" r="10" fill="rgba(255,200,50,0.5)"/>
+    <ellipse cx="68" cy="92" rx="8" ry="5" fill="rgba(255,255,255,0.3)"/>
+  </svg>`,
+
+  SIP: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M55,68 L65,170 Q100,180 135,170 L145,68 Z" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="68" rx="45" ry="12" fill="white" opacity="0.9"/>
+    <path d="M63,95 L67,158 Q100,166 133,158 L137,95 Z" fill="rgba(150,220,255,0.35)"/>
+    <ellipse cx="100" cy="95" rx="37" ry="10" fill="rgba(150,220,255,0.4)"/>
+    <rect x="95" y="30" width="10" height="40" rx="5" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="28" rx="8" ry="5" fill="white" opacity="0.7"/>
+    <path d="M100,56 Q104,48 112,45" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+  </svg>`,
+
+
+  LID: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="45" y="100" width="110" height="80" rx="8" fill="white" opacity="0.85"/>
+    <ellipse cx="100" cy="100" rx="55" ry="15" fill="white" opacity="0.85"/>
+    <ellipse cx="100" cy="78" rx="55" ry="15" fill="white" opacity="0.9"/>
+    <rect x="45" y="78" width="110" height="22" rx="6" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="60" rx="32" ry="9" fill="white" opacity="0.8"/>
+    <rect x="88" y="48" width="24" height="15" rx="7" fill="white" opacity="0.85"/>
+    <ellipse cx="82" cy="92" rx="10" ry="5" fill="rgba(255,255,255,0.4)"/>
+  </svg>`,
+
+  TAR: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="100" cy="150" rx="75" ry="28" fill="white" opacity="0.9"/>
+    <ellipse cx="100" cy="148" rx="62" ry="20" fill="rgba(0,0,0,0.15)"/>
+    <path d="M60,150 Q48,130 50,105 Q60,118 70,148 Z" fill="white" opacity="0.7"/>
+    <path d="M140,150 Q152,130 150,105 Q140,118 130,148 Z" fill="white" opacity="0.7"/>
+    <path d="M80,148 Q75,125 78,100 Q86,115 92,148 Z" fill="white" opacity="0.75"/>
+    <path d="M120,148 Q125,125 122,100 Q114,115 108,148 Z" fill="white" opacity="0.75"/>
+    <ellipse cx="100" cy="150" rx="75" ry="14" fill="rgba(0,0,0,0.12)"/>
+    <ellipse cx="100" cy="148" rx="30" ry="8" fill="rgba(0,0,0,0.18)"/>
+    <path d="M88,148 Q100,155 112,148" stroke="rgba(255,255,255,0.4)" stroke-width="3" fill="none"/>
+  </svg>`,
+
+
+  HUB: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="100" r="75" stroke="white" stroke-width="8" fill="none" opacity="0.9"/>
+    <circle cx="100" cy="100" r="50" stroke="white" stroke-width="5" fill="none" opacity="0.7"/>
+    <circle cx="100" cy="100" r="22" fill="white" opacity="0.9"/>
+    <line x1="100" y1="28" x2="100" y2="50" stroke="white" stroke-width="6" stroke-linecap="round" opacity="0.8"/>
+    <line x1="100" y1="150" x2="100" y2="172" stroke="white" stroke-width="6" stroke-linecap="round" opacity="0.8"/>
+    <line x1="28" y1="100" x2="50" y2="100" stroke="white" stroke-width="6" stroke-linecap="round" opacity="0.8"/>
+    <line x1="150" y1="100" x2="172" y2="100" stroke="white" stroke-width="6" stroke-linecap="round" opacity="0.8"/>
+    <line x1="47" y1="47" x2="64" y2="64" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+    <line x1="136" y1="136" x2="153" y2="153" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+    <line x1="153" y1="47" x2="136" y2="64" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+    <line x1="64" y1="136" x2="47" y2="153" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+  </svg>`,
+
+  DOT: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="100" r="38" fill="white" opacity="0.9"/>
+    <circle cx="48" cy="60" r="14" fill="white" opacity="0.6"/>
+    <circle cx="155" cy="75" r="10" fill="white" opacity="0.5"/>
+    <circle cx="40" cy="148" r="8" fill="white" opacity="0.5"/>
+    <circle cx="162" cy="145" r="16" fill="white" opacity="0.6"/>
+    <circle cx="100" cy="180" r="10" fill="white" opacity="0.5"/>
+  </svg>`,
+
+  PIN: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="62" r="28" fill="white" opacity="0.9"/>
+    <circle cx="100" cy="62" r="16" fill="rgba(255,100,100,0.4)"/>
+    <path d="M88,85 Q84,120 100,175" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <path d="M112,85 Q116,120 100,175" stroke="white" stroke-width="8" fill="none" stroke-linecap="round" opacity="0.9"/>
+    <ellipse cx="100" cy="175" rx="6" ry="4" fill="white" opacity="0.8"/>
+    <line x1="72" y1="120" x2="128" y2="120" stroke="rgba(0,0,0,0.08)" stroke-width="2"/>
+  </svg>`,
+
+  RIM: `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="100" cy="100" r="72" stroke="white" stroke-width="14" fill="none" opacity="0.9"/>
+    <circle cx="100" cy="100" r="50" stroke="white" stroke-width="4" fill="none" opacity="0.5"/>
+    <circle cx="100" cy="100" r="30" fill="rgba(255,255,255,0.12)"/>
+    <line x1="100" y1="28" x2="100" y2="172" stroke="rgba(255,255,255,0.15)" stroke-width="2"/>
+    <line x1="28" y1="100" x2="172" y2="100" stroke="rgba(255,255,255,0.15)" stroke-width="2"/>
+  </svg>`,
+
+};
+// Words with no unique illustration get a simple icon
+const FALLBACK = (word) => `<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="100" cy="90" r="58" fill="white" opacity="0.15" stroke="white" stroke-width="3" stroke-dasharray="8,5" opacity="0.4"/>
+  <text x="100" y="100" text-anchor="middle" dominant-baseline="middle" font-size="52" fill="white" opacity="0.3" font-family="sans-serif">${word}</text>
+</svg>`;
+
+const WORDS = [
+  // original 50
+  "CAT","DOG","SUN","HAT","BIG",
+  "RUN","FUN","CUP","BAT","HEN",
+  "PIG","COW","BUS","CAN","MAN",
+  "BOX","TOP","HOT","WET","BED",
+  "RED","LEG","JAM","MAP","NET",
+  "POT","GUM","DIG","HOP","LOG",
+  "MUD","NUT","PAN","RIB","SAP",
+  "TIN","VAT","WAX","YAM","ZAP",
+  "ANT","BUD","COP","DEN","EGG",
+  "FIG","GEL","HUG","ICE","JET",
+  // 50 new words
+  "OWL","FOX","BEE","FLY","RAT",
+  "JAR","OAK","SKY","CRY","HIT",
+  "WIN","SIT","CUT","WIG","JOG",
+  "TAP","NAP","ROW","DIP","ZIP",
+  "HEM","FIN","WEB","GEM","POD",
+  "TUB","KID","MOP","CUB","GAP",
+  "LAP","RUG","PEA","TIP","DAM",
+  "KEY","VAN","GUN","RAG","MAT",
+  "CAP","BAG","SIP","LID","TAR",
+  "HUB","DOT","PIN","RIM","NIP"
+];
+
+const COLORS = [
+  ["#FF6B6B","#FF8E53"],["#4D96FF","#6BC5FF"],["#6BCB77","#A8E063"],
+  ["#FF6FC8","#FF9DE2"],["#FFD93D","#FFB347"],["#9B59B6","#C39BD3"],
+  ["#1ABC9C","#48D1CC"],["#E74C3C","#FF7675"],["#3498DB","#74B9FF"],
+  ["#F39C12","#FDCB6E"],
+];
+
+let current = 0;
+let isAnimating = false;
+let SHUFFLED = [];
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function shuffle(arr) {
+  const a = [...arr.keys()];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function initShuffle() {
+  SHUFFLED = shuffle(WORDS);
+}
+
+function renderWord(position) {
+  const wordIdx = SHUFFLED[position];
+  const word = WORDS[wordIdx];
+  const [c1, c2] = COLORS[wordIdx % COLORS.length];
+  document.getElementById('wordCard').style.background = `linear-gradient(135deg,${c1},${c2})`;
+
+  // Illustration
+  const ill = document.getElementById('cardIllustration');
+  ill.innerHTML = ILLUSTRATIONS[word] || FALLBACK(word);
+
+  // Word text with letter-by-letter animation
+  const wordText = document.getElementById('wordText');
+  wordText.innerHTML = '';
+  for (const ch of word) {
+    const span = document.createElement('span');
+    span.className = 'letter';
+    span.textContent = ch;
+    wordText.appendChild(span);
+  }
+
+  const pct = ((position+1)/WORDS.length)*100;
+  document.getElementById('progressBar').style.width = pct+'%';
+  document.getElementById('counter').textContent = `${position+1} / ${WORDS.length}`;
+  document.getElementById('prevBtn').disabled = position === 0;
+  document.getElementById('nextBtn').disabled = false; // never disable - loops around
+}
+
+function playSuccessSound() {
+  try {
+    const ctx = new (window.AudioContext||window.webkitAudioContext)();
+    [523.25,659.25,783.99].forEach((freq,i) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime+i*0.1);
+      gain.gain.setValueAtTime(0, ctx.currentTime+i*0.1);
+      gain.gain.linearRampToValueAtTime(0.28, ctx.currentTime+i*0.1+0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+i*0.1+0.35);
+      osc.start(ctx.currentTime+i*0.1);
+      osc.stop(ctx.currentTime+i*0.1+0.4);
+    });
+  } catch(e) {}
+}
+
+function showRoundToast() {
+  const el = document.createElement('div');
+  el.className = 'round-toast';
+  el.innerHTML = `<span class="round-toast-star">&#9733;</span><span class="round-toast-text">Amazing Round!</span><span class="round-toast-sub">Starting again, shuffled!</span>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1900);
+}
+
+function playRoundCompleteSound() {
+  try {
+    const ctx = new (window.AudioContext||window.webkitAudioContext)();
+    const melody = [523.25,659.25,783.99,1046.5];
+    melody.forEach((freq, i) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + i*0.12);
+      gain.gain.setValueAtTime(0, ctx.currentTime + i*0.12);
+      gain.gain.linearRampToValueAtTime(0.3, ctx.currentTime + i*0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i*0.12 + 0.5);
+      osc.start(ctx.currentTime + i*0.12);
+      osc.stop(ctx.currentTime + i*0.12 + 0.55);
+    });
+  } catch(e) {}
+}
+
+function spawnBurst(x, y) {
+  const bColors = ['#fff','#ffe066','#ffb3c1','#b3f0c1','#b3d9ff'];
+  for (let i = 0; i < 7; i++) {
+    const el = document.createElement('div');
+    el.className = 'burst';
+    el.style.background = bColors[i%bColors.length];
+    el.style.left = (x + Math.random()*80-40) + 'px';
+    el.style.top  = (y + Math.random()*80-40) + 'px';
+    el.style.animationDelay = (Math.random()*0.18)+'s';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+  }
+}
+
+function goTo(index, burst, ex, ey) {
+  if (isAnimating) return;
+  if (index < 0 || index > SHUFFLED.length) return;
+  isAnimating = true;
+
+  if (burst) {
+    spawnBurst(ex||window.innerWidth/2, ey||window.innerHeight/2);
+    playSuccessSound();
+  }
+
+  const inner = document.getElementById('cardInner');
+  inner.classList.add('exit');
+
+  setTimeout(() => {
+    inner.classList.remove('exit');
+    if (index >= SHUFFLED.length) {
+      // Re-shuffle and loop from beginning
+      SHUFFLED = shuffleArray(SHUFFLED);
+      current = 0;
+      renderWord(0);
+      isAnimating = false;
+      showRoundToast();
+      playRoundCompleteSound();
+      return;
+    }
+    current = index;
+    renderWord(current);
+    isAnimating = false;
+  }, 220);
+}
+
+function restart() {
+  current = 0;
+  initShuffle();
+  renderWord(0);
+}
+
+document.getElementById('cardContainer').addEventListener('click', e => goTo(current+1,true,e.clientX,e.clientY));
+document.getElementById('cardContainer').addEventListener('touchend', e => {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  goTo(current+1,true,t.clientX,t.clientY);
+}, {passive:false});
+
+document.getElementById('prevBtn').addEventListener('click', () => goTo(current-1,false));
+document.getElementById('nextBtn').addEventListener('click', () => goTo(current+1,true));
+
+document.addEventListener('keydown', e => {
+  if (e.key==='ArrowRight'||e.key===' ') goTo(current+1,true);
+  if (e.key==='ArrowLeft') goTo(current-1,false);
+});
+
+// background shapes
+(function(){
+  const c=document.getElementById('bgShapes');
+  const cols=['#FF6B6B','#4D96FF','#6BCB77','#FFD93D','#FF6FC8','#9B59B6'];
+  for(let i=0;i<14;i++){
+    const d=document.createElement('div');
+    d.className='shape';
+    const s=40+Math.random()*120;
+    d.style.cssText=`width:${s}px;height:${s}px;left:${Math.random()*100}vw;bottom:-20vh;background:${cols[i%cols.length]};animation-duration:${12+Math.random()*18}s;animation-delay:${-Math.random()*20}s`;
+    c.appendChild(d);
+  }
+})();
+
+initShuffle();
+renderWord(0);
+
+// ── Index page ──────────────────────────────────────────────────
+const selectedWords = new Set();
+
+function updateIndexToolbar() {
+  const hasSelection = selectedWords.size > 0;
+  document.getElementById('indexBackBtn').style.display = hasSelection ? 'none' : 'block';
+  document.getElementById('clearSelBtn').style.display  = hasSelection ? 'block' : 'none';
+  document.getElementById('readSelBtn').style.display   = hasSelection ? 'block' : 'none';
+}
+
+function clearSelection() {
+  selectedWords.clear();
+  document.querySelectorAll('.index-card.selected').forEach(c => c.classList.remove('selected'));
+  initShuffle(); // reset back to full shuffled word list
+  current = 0;
+  updateIndexToolbar();
+}
+
+function readSelected() {
+  if (selectedWords.size === 0) return;
+  const indices = Array.from(selectedWords);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  SHUFFLED = indices;
+  current = 0;
+  closeIndex(); // don't clear selection — keep it so user sees it when returning
+  renderWord(0);
+}
+
+function buildIndex() {
+  const grid = document.getElementById('indexGrid');
+  if (grid.children.length > 0) return;
+  const sorted = WORDS.map((word, i) => ({ word, i })).sort((a, b) => a.word.localeCompare(b.word));
+  sorted.forEach(({ word, i }) => {
+    const [c1, c2] = COLORS[i % COLORS.length];
+    const card = document.createElement('div');
+    card.className = 'index-card';
+    card.dataset.wordIndex = i;
+    card.style.background = `linear-gradient(135deg,${c1},${c2})`;
+    card.innerHTML = `
+      <div class="index-card-art">${ILLUSTRATIONS[word] || FALLBACK(word)}</div>
+      <div class="index-card-label">${word}</div>`;
+    card.addEventListener('click', () => {
+      if (selectedWords.has(i)) {
+        selectedWords.delete(i);
+        card.classList.remove('selected');
+      } else {
+        selectedWords.add(i);
+        card.classList.add('selected');
+      }
+      updateIndexToolbar();
+    });
+    grid.appendChild(card);
+  });
+}
+
+function openIndex() {
+  buildIndex();
+  // Restore visual selected state from the set
+  document.querySelectorAll('.index-card').forEach(card => {
+    const idx = parseInt(card.dataset.wordIndex);
+    if (selectedWords.has(idx)) {
+      card.classList.add('selected');
+    } else {
+      card.classList.remove('selected');
+    }
+  });
+  document.getElementById('indexPage').style.display = 'block';
+  document.getElementById('toggleBtn').style.display = 'none';
+  updateIndexToolbar();
+}
+
+function closeIndex() {
+  document.getElementById('indexPage').style.display = 'none';
+  document.getElementById('toggleBtn').style.display = 'flex';
+}
+</script>
+</body>
+</html>
